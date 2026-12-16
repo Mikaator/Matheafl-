@@ -144,7 +144,8 @@ body:not(.lobby) #lobbyUI{display:none}
 .pchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .pchip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:5px 11px;font-size:13.5px;background:var(--card);animation:pop .35s ease-out}
 .pchip.off{opacity:.45}
-.pchip .x{cursor:pointer;color:var(--mut);padding-left:2px}
+.pchip .x{cursor:pointer;color:var(--mut);padding:0 2px 0 4px;font-size:15px;line-height:1}
+.pchip.kick{border-color:var(--bad)}.pchip.kick .x{color:var(--bad);font-size:12.5px;font-weight:600}
 .pchip .ok{color:var(--ok);font-weight:700}
 .pchip.me{border-color:var(--fg)}
 @keyframes pop{from{transform:scale(.85);opacity:0}to{transform:none;opacity:1}}
@@ -238,7 +239,7 @@ body.lobby #lbMenuWrap{display:none}
 @media (min-width:820px){body.pclosed #panel{margin-left:-410px}}
 @media (max-width:819px){body.pclosed #panel{display:none}body.pclosed #mapwrap{height:100%!important}#panelTgl span{display:none}}
 #fNext{position:absolute;right:16px;bottom:30px;display:none;z-index:7;min-width:0;flex:none;padding:12px 18px;font-size:15px;box-shadow:var(--sh)}
-body.pclosed.lb-host.lb-reveal #fNext{display:block}
+body.pclosed.lb-host.lb-reveal #fNext,body.pclosed.lb-host.lb-draw #fNext{display:block}
 #demoBadge{top:calc(110px + env(safe-area-inset-top,0px))!important}
 .avm.moving>span{opacity:.85}
 .avm.moving>svg{animation:none}
@@ -255,8 +256,7 @@ body.pclosed.lb-host.lb-reveal #fNext{display:block}
           <div class="ddjoin"><small>Einer Lobby beitreten</small><div class="row" style="gap:6px;flex-wrap:nowrap"><input id="ddCode" class="inp" placeholder="Code" maxlength="8" autocapitalize="characters" style="font-size:15px;padding:8px 10px;letter-spacing:.1em;text-transform:uppercase"><button id="ddJoin" class="btn small">Beitreten</button></div></div>
         </div>
       </div>
-      <div style="display:flex;gap:8px"><button class="v1" id="qrBtn" style="background:none;cursor:pointer">QR-Code</button>
-      <a class="v1" href="/Altenberg/">Alte Version</a></div>
+      <div style="display:flex;gap:8px"><button class="v1" id="qrBtn" style="background:none;cursor:pointer">QR-Code</button></div>
     </header>
     <div id="lobbyUI"></div>
     <div id="mainUI">
@@ -1276,7 +1276,7 @@ function setPanel(open){document.body.classList.toggle('pclosed',!open);$('#pane
 $('#panelTgl').onclick=function(){setPanel(document.body.classList.contains('pclosed'))};
 if(window.innerWidth>=820&&lsGetP('panelOpen')==='0')setPanel(false);
 function lsGetP(k){try{return localStorage.getItem(k)}catch(e){return null}}
-$('#fNext').onclick=function(){rvNext(1)};
+$('#fNext').onclick=function(){if(LB&&LB.st&&LB.st.phase==='draw')lbSend({type:'phase',phase:'reveal',step:0});else rvNext(1)};
 $('#bigBtn').onclick=function(){document.body.classList.toggle('mapbig');setTimeout(resize,50)};
 var PRE={ber:[[52.5219,13.4132],[52.5163,13.3777]],muc:[[48.1374,11.5755],[48.1508,11.5803]],stu:[[48.7840,9.1817],[48.7758,9.1625]],hd:[[49.4094,8.6942],[49.4038,8.6765]]};
 $$('#presets button').forEach(function(b){b.onclick=function(){var p=PRE[b.dataset.pre];resetAll();pts=[{lat:p[0][0],lon:p[0][1]},{lat:p[1][0],lon:p[1][1]}];
@@ -1378,7 +1378,7 @@ function enterLobby(o){LB={role:o.role,code:o.code,token:o.token||null,id:o.id||
  if(G)lobbyOnGraph();lbConnect();renderLobby();dirty=true;
  clearInterval(lbTickT);lbTickT=setInterval(lobbyTick,500)}
 function leaveLobby(){if(!LB)return;LB.closed=true;try{LB.ws.close()}catch(e){}clearInterval(lbPingT);clearInterval(lbTickT);LB=null;DR=null;freeRL(drRL);drRL=null;rvClear();
- document.body.classList.remove('lobby','lb-player','lb-host','lb-reveal');setParam(null);altOn=$('#altCk').checked;ghostOn=$('#ghostCk').checked;tool='pts';
+ document.body.classList.remove('lobby','lb-player','lb-host','lb-reveal','lb-draw');setParam(null);altOn=$('#altCk').checked;ghostOn=$('#ghostCk').checked;tool='pts';
  $$('#toolSeg button').forEach(function(x){x.classList.toggle('on',x.dataset.v==='pts')});$('#stage').classList.remove('in','wide');$('#stage').innerHTML='';updUI();dirty=true}
 function lbSend(o){if(LB&&LB.ws&&LB.ws.readyState===1)LB.ws.send(JSON.stringify(o))}
 function lbConnect(){if(!LB||LB.closed)return;var ws;try{ws=new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/api/lobby/'+LB.code+'/ws')}catch(e){return}
@@ -1433,7 +1433,7 @@ function renderLobby(){if(!LB)return;var el=$('#lobbyUI'),st=LB.st,h='',ps=lbPla
    h+='<div class="card"><p style="margin:0 0 10px">Alle zeichnen auf ihrem Handy den kürzesten Weg von <b>Start</b> nach <b>Ziel</b>, den sie finden. Danach deckst du Schritt für Schritt auf.</p><button class="btn primary" id="lbGo" style="width:100%"'+(ps.length&&G&&!busy?'':' disabled')+'>Zeichnen starten</button><button class="btn" id="rvPick" style="width:100%;margin-top:8px">Andere Strecke wählen</button></div>';
   }else if(st.phase==='draw'){var sub=ps.filter(function(p){return p.submitted}).length;
    h+='<div class="card"><div class="st-k">Zeichnen läuft</div><div class="timer" id="lbTimer">0:00</div><div class="progress"><i style="width:'+(ps.length?sub/ps.length*100:0)+'%"></i></div><p class="muted" style="margin:0">'+sub+' von '+ps.length+' abgegeben'+(sub&&sub===ps.filter(function(p){return p.online||p.submitted}).length?' · gleich geht es los':'')+'</p></div>';
-   h+='<div class="pchips">'+ps.map(function(p){return chip(p,{status:1})}).join('')+'</div>';
+   h+='<div class="pchips">'+ps.map(function(p){return chip(p,{status:1,kick:1})}).join('')+'</div>';
    var openN=ps.length-sub;h+='<div class="card"><button class="btn primary" id="lbReveal" style="width:100%">'+(openN>0?'Jetzt aufdecken ('+openN+' zeichnen noch)':'Aufdecken')+'</button><p class="muted" style="margin:8px 0 0">Startet automatisch, sobald alle abgegeben haben. Du kannst aber jederzeit vorher aufdecken – wer noch nicht abgegeben hat, ist dann nicht in der Wertung.</p></div>';
    h+='<div class="lb-qr" id="lbQr" style="max-width:130px" title="Groß anzeigen">'+QR.svg(joinURL(st.code))+'</div>';
   }else{h+=rvPanelHost()}
@@ -1460,13 +1460,16 @@ function renderLobby(){if(!LB)return;var el=$('#lobbyUI'),st=LB.st,h='',ps=lbPla
  $$('#pkMode button').forEach(function(b){b.onclick=function(){LB.pickMode=b.dataset.v;renderLobby()}});
  if(q('#lbReveal'))q('#lbReveal').onclick=function(){lbSend({type:'phase',phase:'reveal',step:0})};
  if(q('#lbEdit'))q('#lbEdit').onclick=function(){joinAv=(lbMe()||{}).av||joinAv;showJoin(st.code,true)};
- $$('#lobbyUI [data-kick]').forEach(function(x){x.onclick=function(){lbSend({type:'kick',id:x.dataset.kick})}});
+ $$('#lobbyUI [data-kick]').forEach(function(x){x.onclick=function(){var ch=x.parentNode;
+  if(x.dataset.armed){lbSend({type:'kick',id:x.dataset.kick});ch.style.opacity='.4';return}
+  x.dataset.armed='1';x.textContent='entfernen?';ch.classList.add('kick');setTimeout(function(){if(x.isConnected){delete x.dataset.armed;x.textContent='×';ch.classList.remove('kick')}},2800)}});
  if(q('#drUndo'))q('#drUndo').onclick=function(){if(DR&&DR.vs.length>1){DR.vs.pop();DR.es.pop();drChanged()}};
  if(q('#drClear'))q('#drClear').onclick=function(){drReset();drChanged()};
  if(q('#drSubmit'))q('#drSubmit').onclick=drSubmit;
  if(q('#drEdit'))q('#drEdit').onclick=function(){lbSend({type:'unsubmit'});drReset()};
  rvBindPanel();if(LB.role==='player'&&LB.st.phase==='reveal')rvShowCard(false);
- document.body.classList.toggle('lb-reveal',st.phase==='reveal');var fn=$('#fNext'),nb=RV.beats[LB.beat+1];fn.textContent=nb?'Weiter: '+nb.t+' ›':'Fertig';fn.disabled=!nb;lobbyTick();renderLobbyStage()}
+ document.body.classList.toggle('lb-reveal',st.phase==='reveal');document.body.classList.toggle('lb-draw',st.phase==='draw');var fn=$('#fNext'),nb=RV.beats[LB.beat+1];
+ if(st.phase==='draw'){fn.textContent='Jetzt aufdecken ›';fn.disabled=false}else{fn.textContent=nb?'Weiter: '+nb.t+' ›':'Fertig';fn.disabled=!nb}lobbyTick();renderLobbyStage()}
 
 function pickStart(){if(!LB)return;LB.picking=true;LB.pick=[];LB.pickMode=G?G.mode:mode;rvClear();$('#stage').classList.remove('in','wide');renderLobby();dirty=true;toast('Tippe auf die Karte: erst Start, dann Ziel')}
 function pickTap(x,y){var g=ground(x,y);if(!g)return;var ll=localLL(g[0],g[1]);if(LB.pick.length>=2)LB.pick=[];LB.pick.push(ll);renderLobby();dirty=true}
