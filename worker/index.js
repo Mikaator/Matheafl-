@@ -217,10 +217,20 @@ export class Lobby extends DurableObject {
         this.broadcast();
         return;
       }
+      if (m.type === 'jams' && Array.isArray(m.jams)) {
+        const ok = [1, 2, 3, 5];
+        st.jams = m.jams.slice(0, 300).map((j) => ({ lat: +j.lat, lon: +j.lon, r: Math.max(20, Math.min(500, +j.r || 100)), f: ok.indexOf(+j.f) >= 0 ? +j.f : 3 }))
+          .filter((j) => isFinite(j.lat) && isFinite(j.lon) && Math.abs(j.lat) <= 85 && Math.abs(j.lon) <= 180)
+          .map((j) => ({ lat: Math.round(j.lat * 1e6) / 1e6, lon: Math.round(j.lon * 1e6) / 1e6, r: Math.round(j.r), f: j.f }));
+        await this.save();
+        this.broadcast();
+        return;
+      }
       if (m.type === 'route') {
         const route = validRoute(m.route);
         if (!route) return;
         st.route = route;
+        st.jams = [];
         st.phase = 'lobby';
         st.step = 0;
         for (const id in st.players) { st.players[id].submitted = false; st.players[id].len = null; st.players[id].at = null; }
@@ -263,7 +273,7 @@ export class Lobby extends DurableObject {
         route: reveal || mine ? this.routes[id] || null : null
       };
     });
-    return JSON.stringify({ type: 'state', code: st.code, phase: st.phase, step: st.step, route: st.route, players, you: (a && a.id) || null, role: (a && a.role) || null, drawStart: st.drawStart, now: Date.now(), round: st.round || 0, scored: st.scored || 0, opts: st.opts || { multi: false, limit: 0 } });
+    return JSON.stringify({ type: 'state', code: st.code, phase: st.phase, step: st.step, route: st.route, players, you: (a && a.id) || null, role: (a && a.role) || null, drawStart: st.drawStart, now: Date.now(), round: st.round || 0, scored: st.scored || 0, opts: st.opts || { multi: false, limit: 0 }, jams: st.jams || [] });
   }
 
   sendState(ws) {

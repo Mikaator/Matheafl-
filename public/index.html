@@ -506,7 +506,7 @@ var LINE_P=mkProg(
 ' else if(s<12.5){w=4.5;c=vec4(0.55,0.36,0.96,0.95);}\n'+
 ' else if(s<13.5){w=4.5;c=vec4(0.08,0.72,0.65,0.95);}\n'+
 ' else {w=4.5;c=vec4(0.93,0.28,0.6,0.95);}\n'+
-' if(a_jam>1.01&&s<1.5){bool full=a_jam>999.0;c=vec4(mix(c.rgb,vec3(0.64,0.11,0.69),full?1.0:0.8),max(c.a,0.9));w+=full?4.5:2.5;}\n'+
+' if(a_jam>1.01&&s<1.5){bool full=a_jam>999.0;float t=full?1.0:clamp((a_jam-1.0)/4.0,0.25,1.0);c=vec4(mix(c.rgb,vec3(0.64,0.11,0.69),full?1.0:0.45+0.5*t),max(c.a,0.75+0.25*t));w+=full?4.5:1.2+2.6*t;}\n'+
 ' w*=u_wmul;\n'+
 ' cp.xy+=n*(a_side*(w*0.5+0.35)+u_off)*u_dpr/(u_res*0.5)*cp.w;\n'+
 ' gl_Position=cp;v_col=vec4(c.rgb,c.a*u_alpha);}',
@@ -1216,10 +1216,10 @@ function rel(e){var r=cv.getBoundingClientRect();return [e.clientX-r.left,e.clie
 function panBy(px,py,x,y){var a=ground(px,py),b=ground(x,y);if(!a||!b)return;cam.x-=(b[0]-a[0])/O.k;cam.y-=(b[1]-a[1])/O.k;camMatrices()}
 function zoomAround(sx,sy,dz){var a=ground(sx,sy);cam.zoom=clamp(cam.zoom+dz,3,19.5);camMatrices();var b=ground(sx,sy);if(a&&b){cam.x+=(a[0]-b[0])/O.k;cam.y+=(a[1]-b[1])/O.k;camMatrices()}dirty=true}
 function pdown(id,x,y,btn){camAnim=null;pointers.set(id,{x:x,y:y,x0:x,y0:y,t:performance.now()});
- if(pointers.size===1){gest={type:(btn===2||btn==='ctrl')?'rot':'pan',moved:false,lastPaint:0};if(gest.type==='pan'&&drawMode()){gest={type:'draw',moved:true};drawAt(x,y)}}else if(pointers.size===2){gest={type:'pinch',moved:true};twoInit()}}
+ if(pointers.size===1){gest={type:(btn===2||btn==='ctrl')?'rot':'pan',moved:false,lastPaint:0};if(gest.type==='pan'&&drawMode()){gest={type:'draw',moved:true};drawAt(x,y)}else if(gest.type==='pan'&&LB&&LB.jamMode&&LB.role==='host'&&LB.st&&LB.st.phase==='lobby'&&G){gest={type:'lbjam',moved:true};lbJamPaint(x,y)}}else if(pointers.size===2){gest={type:'pinch',moved:true};twoInit()}}
 function twoInit(){var a=Array.from(pointers.values());gest.d=Math.hypot(a[1].x-a[0].x,a[1].y-a[0].y);gest.ang=Math.atan2(a[1].y-a[0].y,a[1].x-a[0].x);gest.mx=(a[0].x+a[1].x)/2;gest.my=(a[0].y+a[1].y)/2;gest.pmy=gest.my}
 function pmove(id,x,y){var p=pointers.get(id);if(!p||!gest)return;var px=p.x,py=p.y;p.x=x;p.y=y;
- if(pointers.size===1){if(gest.type==='draw'){drawAt(x,y);return}if(!gest.moved&&Math.hypot(x-p.x0,y-p.y0)>6)gest.moved=true;if(!gest.moved)return;
+ if(pointers.size===1){if(gest.type==='draw'){drawAt(x,y);return}if(gest.type==='lbjam'){lbJamPaint(x,y);return}if(!gest.moved&&Math.hypot(x-p.x0,y-p.y0)>6)gest.moved=true;if(!gest.moved)return;
   if(gest.type==='pan'){if(tool==='jam'&&G){var now=performance.now();if(now-gest.lastPaint>40){gest.lastPaint=now;paintJam(x,y,true)}return}panBy(px,py,x,y)}
   else{cam.bearing-=(x-px)*0.35;cam.pitch=clamp(cam.pitch-(y-py)*0.3,0,65)}dirty=true}
  else if(pointers.size===2){var a=Array.from(pointers.values()),d=Math.hypot(a[1].x-a[0].x,a[1].y-a[0].y),ang=Math.atan2(a[1].y-a[0].y,a[1].x-a[0].x),mx=(a[0].x+a[1].x)/2,my=(a[0].y+a[1].y)/2;
@@ -1245,7 +1245,7 @@ cv.addEventListener('contextmenu',function(e){e.preventDefault()});
 cv.addEventListener('wheel',function(e){e.preventDefault();var q=rel(e),d=e.deltaY*(e.deltaMode===1?33:e.deltaMode===2?400:1);zoomAround(q[0],q[1],-d*0.0022)},{passive:false});
 document.addEventListener('gesturestart',function(e){e.preventDefault()});
 
-function onTap(x,y){if(LB){if(LB.picking&&LB.role==='host')pickTap(x,y);else if(drawMode())drawAt(x,y);return}var g=ground(x,y);if(!g)return;
+function onTap(x,y){if(LB){if(LB.jamMode&&LB.role==='host'&&LB.st&&LB.st.phase==='lobby')lbJamPaint(x,y);else if(LB.picking&&LB.role==='host')pickTap(x,y);else if(drawMode())drawAt(x,y);return}var g=ground(x,y);if(!g)return;
  if(tool==='jam'&&G){paintJam(x,y,false);jamDone();return}
  if(tool==='info'&&G){pickNode(x,y);return}
  var ll=localLL(g[0],g[1]);
@@ -1486,7 +1486,7 @@ document.addEventListener('click',function(e){if(!$('#lbMenuWrap').contains(e.ta
 $('#ddCreate').onclick=function(){if(!G||busy){ddClose();toast('Wähle zuerst Start und Ziel und lade das Straßennetz – dann kannst du die Lobby erstellen.');return}ddClose();hostStart()};
 function ddJoin(){var c=$('#ddCode').value.toUpperCase().replace(/[^A-Z0-9]/g,'');if(c.length<4){toast('Bitte den Lobby-Code eingeben.');return}location.href=siteURL()+'?lobby='+c}
 $('#ddJoin').onclick=ddJoin;$('#ddCode').addEventListener('keydown',function(e){if(e.key==='Enter')ddJoin()});
-function enterLobby(o){LB={role:o.role,code:o.code,token:o.token||null,id:o.id||null,name:o.name||'',av:o.av||null,st:null,closed:false,retry:0,beat:-1,phase:null,off:0};
+function enterLobby(o){LB={jamF:3,jamR:110,role:o.role,code:o.code,token:o.token||null,id:o.id||null,name:o.name||'',av:o.av||null,st:null,closed:false,retry:0,beat:-1,phase:null,off:0};
  document.body.classList.add('lobby');document.body.classList.toggle('lb-player',o.role==='player');document.body.classList.toggle('lb-host',o.role==='host');
  altOn=false;ghostOn=false;killGhosts();run.on=false;S=null;clearSearchVis();tool=o.role==='player'?'draw':'pts';
  if(G)lobbyOnGraph();lbConnect();renderLobby();dirty=true;
@@ -1506,12 +1506,12 @@ function lbConnect(){if(!LB||LB.closed)return;var ws;try{ws=new WebSocket((locat
  clearInterval(lbPingT);lbPingT=setInterval(function(){lbSend({type:'ping'})},25000)}
 function lbPlayers(){return LB&&LB.st?LB.st.players.slice().sort(function(a,b){return a.n-b.n}):[]}
 function lbMe(){if(!LB||!LB.st)return null;var me=null;LB.st.players.forEach(function(p){if(p.id===LB.st.you)me=p});return me}
-function onLobbyState(m){var prev=LB.st;LB.st=m;LB.off=m.now-Date.now();
+function onLobbyState(m){var prev=LB.st;LB.st=m;LB.off=m.now-Date.now();var jk=JSON.stringify(m.jams||[]);if(jk!==LB.jamKey){LB.jamKey=jk;if(!(LB.role==='host'&&LB.jamMode))LB.jamDraft=null;if(G&&!(LB.role==='host'&&LB.jamMode))applyLobbyJams(true)}
  if(LB.role==='player'&&m.you){LB.id=m.you;lsSet('lbPlayer:'+LB.code,m.you)}
  var rkey=JSON.stringify(m.route);if(LB.routeKey!==rkey){var firstR=!LB.routeKey;LB.routeKey=rkey;
   if(!firstR){rvClear();DR=null;freeRL(drRL);drRL=null;LB.beat=-1;LB.phase=null}
   if(!firstR||!G){if(busy)LB.pendingRoute=m.route;else{if(!firstR&&G&&G.mode!==(m.route.mode||'car')){freeGraph();G=null}lobbyLoadRoute(m.route)}}}
- var phaseChanged=LB.phase!==m.phase;LB.phase=m.phase;
+ var phaseChanged=LB.phase!==m.phase;LB.phase=m.phase;if(phaseChanged&&m.phase!=='lobby'&&LB.jamMode){LB.jamMode=false;clearTimeout(LB.jamT);lbJamSend()}if(phaseChanged&&m.phase==='draw'&&G)applyLobbyJams(true);
  if(phaseChanged){rvClear();LB.beat=-1;
   if(m.phase==='draw'){if(LB.role==='player'){var me=lbMe();if(!me||!me.submitted)drReset()}}
   else{DR=null;freeRL(drRL);drRL=null}}
@@ -1519,8 +1519,8 @@ function onLobbyState(m){var prev=LB.st;LB.st=m;LB.off=m.now-Date.now();
  if(LB.role==='host'&&m.phase==='draw'){var ps=m.players,subm=ps.filter(function(p){return p.submitted}).length,open=ps.filter(function(p){return !p.submitted&&p.online}).length;
   if(subm>0&&open===0&&!LB.autoT){LB.autoT=setTimeout(function(){LB.autoT=null;var st=LB&&LB.st;if(st&&st.phase==='draw'&&st.players.filter(function(p){return !p.submitted&&p.online}).length===0)lbSend({type:'phase',phase:'reveal',step:0})},1600)}}
  renderLobby();dirty=true}
-function lobbyOnGraph(){if(!LB||!G)return;if(LB.pendingRoute){var pr=LB.pendingRoute;LB.pendingRoute=null;lobbyLoadRoute(pr);return}G.crit='dist';G.eJam.fill(1);G.eJamV.fill(1);G.jamDirty=true;
- var a=runHidden('astar',1),p=pathOf(a);LB.opt=p?p.len:0;LB.optPath=p;LB.expA=a.exp;LB.expD=runHidden('dijkstra',1).exp;
+function lobbyOnGraph(){if(!LB||!G)return;if(LB.pendingRoute){var pr=LB.pendingRoute;LB.pendingRoute=null;lobbyLoadRoute(pr);return}G.crit='dist';applyLobbyJams(false);
+ var a=runHidden('astar',1),p=pathOf(a);LB.opt=p?p.cost:0;LB.optPath=p;LB.expA=a.exp;LB.expD=runHidden('dijkstra',1).exp;
  if(LB.st){if(LB.st.phase==='draw'&&LB.role==='player'){var me=lbMe();if(!DR&&(!me||!me.submitted))drReset()}
   if(LB.st.phase==='reveal'){LB.beat=-1;rvGo(LB.st.step)}}
  renderLobby();dirty=true}
@@ -1550,7 +1550,7 @@ function renderLobby(){if(!LB)return;var el=$('#lobbyUI'),st=LB.st,h='',ps=lbPla
   }else if(st.phase==='lobby'){
    h+='<div class="lb-qr" id="lbQr" title="Groß anzeigen">'+QR.svg(joinURL(st.code))+'</div><p class="muted" style="text-align:center;margin:6px 0 0">Scannen oder <b>'+esc(joinURL(st.code).replace(/^https?:\/\//,''))+'</b></p>';
    h+='<h2>Mitspieler ('+ps.length+')</h2><div class="pchips">'+(ps.length?ps.map(function(p){return chip(p,{kick:1})}).join(''):'<span class="muted">Noch niemand da.</span>')+'</div>';
-   h+='<div class="card"><p style="margin:0 0 10px">Alle zeichnen auf ihrem Handy den kürzesten Weg von <b>Start</b> nach <b>Ziel</b>, den sie finden. Danach deckst du Schritt für Schritt auf.</p><button class="btn primary" id="lbGo" style="width:100%"'+(ps.length&&G&&!busy?'':' disabled')+'>Zeichnen starten</button><button class="btn" id="rvPick" style="width:100%;margin-top:8px">Andere Strecke wählen</button></div>'+optsCard();
+   h+='<div class="card"><p style="margin:0 0 10px">Alle zeichnen auf ihrem Handy den kürzesten Weg von <b>Start</b> nach <b>Ziel</b>, den sie finden. Danach deckst du Schritt für Schritt auf.</p><button class="btn primary" id="lbGo" style="width:100%"'+(ps.length&&G&&!busy?'':' disabled')+'>Zeichnen starten</button><button class="btn" id="rvPick" style="width:100%;margin-top:8px">Andere Strecke wählen</button></div>'+jamCard()+optsCard();
   }else if(st.phase==='draw'){var sub=ps.filter(function(p){return p.submitted}).length;
    h+='<div class="card"><div class="st-k">Runde '+(st.round||1)+' · '+(lbOpts().limit?'Zeitlimit '+lbOpts().limit+' s':'Zeichnen läuft')+'</div><div class="timer" id="lbTimer">0:00</div><div class="progress"><i style="width:'+(ps.length?sub/ps.length*100:0)+'%"></i></div><p class="muted" style="margin:0">'+sub+' von '+ps.length+' abgegeben'+(sub&&sub===ps.filter(function(p){return p.online||p.submitted}).length?' · gleich geht es los':'')+'</p></div>';
    h+='<div class="pchips">'+ps.map(function(p){return chip(p,{status:1,kick:1})}).join('')+'</div>';
@@ -1564,9 +1564,9 @@ function renderLobby(){if(!LB)return;var el=$('#lobbyUI'),st=LB.st,h='',ps=lbPla
   else if(st.phase==='draw'){var done=me&&me.submitted,atGoal=DR&&G&&DR.vs[DR.vs.length-1]===G.t;
    var tUp=timeLeft()!==null&&timeLeft()<=0;
    if(tUp&&!done){h+='<div class="card"><b>Zeit abgelaufen</b><p class="muted" style="margin:4px 0 0">Du warst nicht rechtzeitig am Ziel – diesmal leider keine Wertung. Gleich wird aufgedeckt.</p></div>'}
-   else if(done){h+='<div class="card"><b>Abgegeben ✓</b><p style="margin:4px 0 0">Deine Strecke: <b>'+fDist(me.len||0)+'</b></p><p class="muted" style="margin:4px 0 10px">Warte auf die anderen. Du kannst noch ändern, bis aufgedeckt wird.</p><button class="btn" id="drEdit" style="width:100%">Weg ändern</button></div>'}
-   else{h+='<div class="card"><b>Finde den kürzesten Weg!</b><p class="muted" style="margin:4px 0 0">Fahr mit dem Finger die Straßen entlang, vom grünen Start bis zum roten Ziel. Zwei Finger verschieben die Karte.'+(G&&G.mode==='car'?' Achtung: Einbahnstraßen gelten.':'')+'</p>'+
-    '<div class="mine"><div class="st-k">Deine Strecke</div><div class="big" id="drLen">'+fDist(DR?drLen():0)+'</div><div class="muted" id="drGoal">'+(atGoal?'Ziel erreicht – du kannst abgeben.':'Noch nicht am Ziel')+'</div></div>'+
+   else if(done){h+='<div class="card"><b>Abgegeben ✓</b><p style="margin:4px 0 0">Deine '+lbWord()+': <b>'+lbFmt(me.len||0)+'</b></p><p class="muted" style="margin:4px 0 10px">Warte auf die anderen. Du kannst noch ändern, bis aufgedeckt wird.</p><button class="btn" id="drEdit" style="width:100%">Weg ändern</button></div>'}
+   else{h+='<div class="card"><b>Finde den kürzesten Weg!</b><p class="muted" style="margin:4px 0 0">Fahr mit dem Finger die Straßen entlang, vom grünen Start bis zum roten Ziel. Zwei Finger verschieben die Karte.'+(G&&G.mode==='car'?' Achtung: Einbahnstraßen gelten.':'')+(lbHasJam()?' <b>Lila = Stau</b>: Dort kommst du nur langsam voran (je dicker und kräftiger, desto schlimmer: ×2, ×3, ×5) – es zählt die Fahrzeit.':'')+'</p>'+
+    '<div class="mine"><div class="st-k">Deine '+lbWord()+'</div><div class="big" id="drLen">'+lbFmt(DR?drLen():0)+'</div><div class="muted" id="drGoal">'+(atGoal?'Ziel erreicht – du kannst abgeben.':'Noch nicht am Ziel')+'</div></div>'+
     '<div class="drawbar"><button class="btn" id="drUndo">↶ Zurück</button><button class="btn" id="drClear">Neu anfangen</button><button class="btn primary" id="drSubmit"'+(atGoal?'':' disabled')+'>Abgeben</button></div>'+
     '<p class="muted" style="margin:8px 0 0"><span id="lbTimer">0:00</span> · '+ps.filter(function(p){return p.submitted}).length+' von '+ps.length+' abgegeben</p></div>'}}
   else{h+=rvPanelPlayer(me)}}
@@ -1589,7 +1589,7 @@ function renderLobby(){if(!LB)return;var el=$('#lobbyUI'),st=LB.st,h='',ps=lbPla
  if(q('#drClear'))q('#drClear').onclick=function(){drReset();drChanged()};
  if(q('#drSubmit'))q('#drSubmit').onclick=drSubmit;
  if(q('#drEdit'))q('#drEdit').onclick=function(){lbSend({type:'unsubmit'});drReset()};
- rvBindPanel();bindOpts();if(LB.role==='player'&&LB.st.phase==='reveal')rvShowCard(false);
+ rvBindPanel();bindOpts();bindJam();if(LB.role==='player'&&LB.st.phase==='reveal')rvShowCard(false);
  document.body.classList.toggle('lb-reveal',st.phase==='reveal');document.body.classList.toggle('lb-draw',st.phase==='draw');var fn=$('#fNext'),nb=RV.beats[LB.beat+1];
  if(st.phase==='draw'){fn.textContent='Jetzt aufdecken ›';fn.disabled=false}else{fn.textContent=nb?'Weiter: '+nb.t+' ›':'Fertig';fn.disabled=!nb}lobbyTick();renderLobbyStage()}
 
@@ -1600,15 +1600,16 @@ function pickCommit(){var p=LB.pick;if(!p||p.length<2)return;var d=hav(p[0].lat,
  lbSend({type:'route',route:{s:p[0],t:p[1],mode:LB.pickMode||'car'}});LB.picking=false;LB.pick=null;toast('Neue Strecke – sie wird bei allen geladen');renderLobby()}
 
 function lbOpts(){return (LB&&LB.st&&LB.st.opts)||{multi:false,limit:0}}
+function showTotals(){return !!(LB&&LB.st&&((LB.st.round||1)>=2||lbOpts().multi))}
 function timeLeft(){if(!LB||!LB.st||LB.st.phase!=='draw')return null;var o=lbOpts();if(!o.limit)return null;return o.limit*1000-(Date.now()+LB.off-LB.st.drawStart)}
 function ptsFor(len){if(!len||!LB||!LB.opt)return 0;if(isPerfect(len))return 1200;return Math.max(100,Math.round(1000-25*pctOver(len)))}
 function fPts(v){return Math.round(v).toLocaleString('de-DE')+' P'}
 function optsCard(){var o=lbOpts(),hasPts=lbPlayers().some(function(p){return p.total>0});
  return '<div class="card"><div class="st-k">Spieloptionen</div>'+
-  '<label class="ck"><input type="checkbox" id="opMulti"'+(o.multi?' checked':'')+'><span><b>Mehrere Runden mit Gesamtwertung</b><br><span class="muted">Punkte pro Runde: 1000 minus 25 pro Prozent Umweg (mindestens 100), für genau den optimalen Weg 1200. Nach jeder Runde gibt es die Gesamtwertung mit Podest.</span></span></label>'+
+  '<p class="muted" style="margin:4px 0 2px">Ab der 2. Runde gibt es nach jeder Runde automatisch die <b>Gesamtwertung</b> mit Podest. Punkte pro Runde: 1000 minus 25 pro Prozent Umweg (mindestens 100), für genau den optimalen Weg 1200.</p>'+
   '<label class="ck"><input type="checkbox" id="opLim"'+(o.limit?' checked':'')+'><span><b>Zeitlimit beim Zeichnen</b><br><span class="muted">Wer bei Ablauf am Ziel ist, gibt automatisch ab. Danach wird aufgedeckt.</span></span></label>'+
   '<div class="seg" id="opLimSeg"'+(o.limit?'':' style="display:none"')+'>'+[30,45,60,90,120].map(function(v){return '<button data-v="'+v+'"'+(o.limit===v?' class="on"':'')+'>'+v+' s</button>'}).join('')+'</div>'+
-  (o.multi&&hasPts?'<button class="btn small" id="opReset" style="margin-top:10px">Punkte auf 0 setzen</button>':'')+'</div>'}
+  (hasPts?'<button class="btn small" id="opReset" style="margin-top:10px">Punkte auf 0 setzen</button>':'')+'</div>'}
 function bindOpts(){var q=function(x){return $('#lobbyUI').querySelector(x)};
  function send(m,l){lbSend({type:'opts',opts:{multi:m,limit:l}})}
  if(q('#opMulti'))q('#opMulti').onchange=function(){send(this.checked,lbOpts().limit)};
@@ -1619,12 +1620,37 @@ function podium(items,showFrom,fresh,newPlace){var cols=[2,1,3],h='<div class="p
  cols.forEach(function(pl){var it=items[pl-1];if(!it){h+='<div class="pd p'+pl+' empty"></div>';return}var shown=pl>=showFrom,grow=fresh&&(newPlace===pl||newPlace===0);
   h+='<div class="pd p'+pl+(shown?'':' hid')+(grow&&shown?' grow':'')+'" style="--d:'+(newPlace===0?(3-pl)*0.55:0)+'s"><div class="who">'+avSVG(it.p.av,pl===1?58:46,true)+'<b>'+esc(it.p.name)+'</b><span'+(pl===newPlace?' id="cu1"':'')+'>'+it.val+'</span></div><div class="blk">'+(shown?pl:'?')+'</div></div>'});
  return h+'</div>'}
+
+/* ---------- Staus in der Lobby ---------- */
+var LBV=30/3.6; /* einheitlich Tempo 30 – Staus machen einzelne Straßen langsamer */
+function lbHasJam(){return !!(LB&&LB.st&&LB.st.jams&&LB.st.jams.some(function(j){return j.f>1}))}
+function lbFmt(v){return lbHasJam()?fTime(v/LBV):fDist(v)}
+function lbWord(){return lbHasJam()?'Fahrzeit':'Strecke'}
+function applyLobbyJams(recalc){if(!G||!LB)return;var list=(LB.jamDraft||((LB.st&&LB.st.jams)||[]));ensureMid();G.eJam.fill(1);
+ list.forEach(function(j){var c=toLocal(j.lat,j.lon),r2=j.r*j.r;for(var e=0;e<G.m;e++){var p=G.ePts[e],hit=false;for(var q=0;q+3<p.length&&!hit;q+=2){var mx=(p[q]+p[q+2])/2-c[0],my=(p[q+1]+p[q+3])/2-c[1];if(mx*mx+my*my<=r2)hit=true}if(hit)G.eJam[e]=j.f}});
+ for(var e2=0;e2<G.m;e2++){var v0=G.eV0[e2],f=G.eJam[e2];for(var i=0;i<G.eVN[e2];i++)G.eJamV[v0+i]=f}G.jamDirty=true;dirty=true;
+ if(recalc){var a=runHidden('astar',1),pp=pathOf(a);LB.opt=pp?pp.cost:0;LB.optPath=pp;LB.expA=a.exp;LB.expD=runHidden('dijkstra',1).exp;if(DR)drChanged()}}
+function lbJamPaint(x,y){var g=ground(x,y);if(!g)return;var ll=localLL(g[0],g[1]),list=LB.jamDraft||(LB.jamDraft=((LB.st&&LB.st.jams)||[]).slice()),last=list[list.length-1];
+ if(last&&last.f===LB.jamF&&hav(last.lat,last.lon,ll.lat,ll.lon)<LB.jamR*0.35)return;list.push({lat:ll.lat,lon:ll.lon,r:LB.jamR,f:LB.jamF});if(list.length>300)list.shift();
+ applyLobbyJams(false);clearTimeout(LB.jamT);LB.jamT=setTimeout(lbJamSend,350)}
+function lbJamSend(){if(!LB||!LB.jamDraft)return;lbSend({type:'jams',jams:LB.jamDraft})}
+function jamCard(){var on=!!LB.jamMode,n=((LB.jamDraft||LB.st.jams||[]).filter(function(j){return j.f>1})).length;
+ return '<div class="card"><div class="st-k">Staus</div><p class="muted" style="margin:4px 0 8px">Gestaute Straßen bleiben befahrbar, man braucht dort nur länger. Mit Staus wird nach <b>Fahrzeit</b> gewertet (alle Straßen Tempo 30, im Stau entsprechend langsamer) – auch der Algorithmus muss die Staus einrechnen.</p>'+
+  '<button class="btn'+(on?' primary':'')+'" id="jmMode" style="width:100%">'+(on?'Fertig mit Staus malen':'Staus auf die Karte malen')+'</button>'+
+  (on?'<div class="seg" id="jmF" style="margin-top:8px">'+[[2,'Stau ×2'],[3,'×3'],[5,'×5'],[1,'Radierer']].map(function(o){return '<button data-v="'+o[0]+'"'+(LB.jamF===o[0]?' class="on"':'')+'>'+o[1]+'</button>'}).join('')+'</div>'+
+   '<label class="sl"><span>Pinsel</span><input id="jmR" type="range" min="40" max="300" value="'+LB.jamR+'"><span class="muted" style="width:46px">'+LB.jamR+' m</span></label><p class="muted" style="margin:0">Tippe oder wische über Straßen. Alle sehen die Staus sofort.</p>':'')+
+  (n?'<button class="btn small" id="jmClear" style="margin-top:8px">Alle Staus entfernen</button>':'')+'</div>'}
+function bindJam(){var q=function(x){return $('#lobbyUI').querySelector(x)};
+ if(q('#jmMode'))q('#jmMode').onclick=function(){LB.jamMode=!LB.jamMode;if(LB.jamMode)toast('Tippe oder wische über die Straßen');else{clearTimeout(LB.jamT);lbJamSend();applyLobbyJams(true)}renderLobby()};
+ $$('#jmF button').forEach(function(b){b.onclick=function(){LB.jamF=+b.dataset.v;renderLobby()}});
+ if(q('#jmR'))q('#jmR').oninput=function(){LB.jamR=+this.value;this.nextSibling.textContent=this.value+' m'};
+ if(q('#jmClear'))q('#jmClear').onclick=function(){LB.jamDraft=[];applyLobbyJams(true);lbJamSend();renderLobby()}}
 /* ---------- Großer Bildschirm (Host) in Lobby/Zeichnen ---------- */
-function renderLobbyStage(){var sg=$('#stage');if(!LB||!LB.st)return;var st=LB.st,ps=lbPlayers();if(LB.picking){sg.classList.remove('in','wide');return}
+function renderLobbyStage(){var sg=$('#stage');if(!LB||!LB.st)return;var st=LB.st,ps=lbPlayers();if(LB.picking||LB.jamMode){sg.classList.remove('in','wide');return}
  if(st.phase==='reveal')return;
  if(LB.role!=='host'){sg.classList.remove('in','wide');return}
  var h;
- if(st.phase==='lobby'){h='<div class="lobbyscreen"><div class="ls-qr">'+QR.svg(joinURL(st.code))+'</div><div class="ls-r"><div class="st-k">Zusammen ausprobieren</div><h3>Wer findet den kürzesten Weg?</h3><p class="muted" style="margin:0 0 6px">Scannen, Namen eingeben, mitmachen'+(lbOpts().multi?' · <b>Gesamtwertung</b>':'')+(lbOpts().limit?' · <b>'+lbOpts().limit+' s Zeit</b>':'')+'</p><div class="lb-code" style="font-size:34px">'+esc(st.code)+'</div>'+
+ if(st.phase==='lobby'){h='<div class="lobbyscreen"><div class="ls-qr">'+QR.svg(joinURL(st.code))+'</div><div class="ls-r"><div class="st-k">Zusammen ausprobieren</div><h3>Wer findet den kürzesten Weg?</h3><p class="muted" style="margin:0 0 6px">Scannen, Namen eingeben, mitmachen'+(lbHasJam()?' · <b>mit Staus</b>':'')+(lbOpts().limit?' · <b>'+lbOpts().limit+' s Zeit</b>':'')+'</p><div class="lb-code" style="font-size:34px">'+esc(st.code)+'</div>'+
   '<div class="avgrid">'+ps.map(function(p){return '<div class="avc">'+avSVG(p.av,46)+'<span>'+esc(p.name)+'</span></div>'}).join('')+'</div></div></div>'}
  else{var sub=ps.filter(function(p){return p.submitted}).length,lim=lbOpts().limit;h='<div class="st-k">Runde '+(st.round||1)+' · Jetzt seid ihr dran</div><h3>Zeichnet den kürzesten Weg!</h3><div style="display:flex;align-items:center;gap:16px">'+
   (lim?'<div class="ring"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="45" class="rbg"/><circle cx="50" cy="50" r="45" id="stRing" class="rfg"/></svg><div class="timer" id="stTimer">0:00</div></div>':'<div class="timer" id="stTimer">0:00</div>')+
@@ -1636,9 +1662,9 @@ function renderLobbyStage(){var sg=$('#stage');if(!LB||!LB.st)return;var st=LB.s
 var DR=null,drRL=null;
 function drawMode(){if(!LB||LB.role!=='player'||!LB.st||LB.st.phase!=='draw'||!G||!DR)return false;var tl=timeLeft();if(tl!==null&&tl<=0)return false;var me=lbMe();return !(me&&me.submitted)}
 function drReset(){DR=G?{vs:[G.s],es:[]}:null;drBuild();renderLobby()}
-function drLen(){var L=0;if(DR)DR.es.forEach(function(e){L+=G.eLen[e]});return L}
+function drLen(){var L=0;if(DR)DR.es.forEach(function(e){L+=G.eLen[e]*G.eJam[e]});return L}
 function drBuild(){freeRL(drRL);drRL=null;if(DR&&DR.es.length)drRL=routeLine(DR.vs,DR.es,function(){return 0});dirty=true}
-function drChanged(){drBuild();var l=$('#drLen');if(l)l.textContent=fDist(drLen());var at=DR&&DR.vs[DR.vs.length-1]===G.t,g=$('#drGoal'),b=$('#drSubmit');
+function drChanged(){drBuild();var l=$('#drLen');if(l)l.textContent=lbFmt(drLen());var at=DR&&DR.vs[DR.vs.length-1]===G.t,g=$('#drGoal'),b=$('#drSubmit');
  if(g)g.textContent=at?'Ziel erreicht – du kannst abgeben.':'Noch nicht am Ziel';if(b)b.disabled=!at;
  if(at&&!DR.goalToast){DR.goalToast=true;toast('Ziel erreicht! Jetzt abgeben – oder noch verbessern.')}if(!at)DR.goalToast=false}
 function localHop(a,b){var dist=new Map(),prev=new Map(),hops=new Map(),q=[[0,a]];dist.set(a,0);hops.set(a,0);
@@ -1666,7 +1692,7 @@ function buildBeats(){var sub=subPlayers(),b=[],n=sub.length;
  if(n>=2){b.push({k:'fast',t:'Schnellste Abgabe'});b.push({k:'long',t:'Der längste Weg'})}
  if(n>3)b.push({k:'rank',to:4,t:'Plätze '+n+' bis 4'});
  for(var r=Math.min(3,n);r>=1;r--)b.push({k:'rank',to:r,t:'Platz '+r});
- b.push({k:'dij',t:'Dijkstra rechnet'});b.push({k:'astar',t:'A* rechnet'});b.push({k:'final',t:'Mensch gegen Maschine'});if(lbOpts().multi)b.push({k:'total',t:'Gesamtwertung'});return b}
+ b.push({k:'dij',t:'Dijkstra rechnet'});b.push({k:'astar',t:'A* rechnet'});b.push({k:'final',t:'Mensch gegen Maschine'});if(showTotals())b.push({k:'total',t:'Gesamtwertung'});return b}
 function rvClear(){RV.timers.forEach(clearTimeout);RV.timers=[];RV.routes.forEach(function(r){freeRL(r.rl)});RV.routes=[];RV.anims={};RV.hl=null;RV.cnt=null;
  if(LB){run.on=false;run.sps=0;S=null;clearSearchVis()}var sg=$('#stage');sg.classList.remove('in','wide');renderAvatarsOff()}
 function simplifyDP(P,tol){if(P.length<3)return P;var keep=new Uint8Array(P.length),st=[[0,P.length-1]];keep[0]=keep[P.length-1]=1;
@@ -1712,7 +1738,7 @@ function rvGo(idx){if(!LB||!G)return;var first=LB.beat<0;RV.beats=buildBeats();i
  if(b.k==='dij'||b.k==='astar'){RV.mode='faded';run.on=false;alg=b.k==='dij'?'dijkstra':'astar';startSearch(false);var tot=b.k==='dij'?LB.expD:LB.expA;run.sps=Math.max(4,tot/(b.k==='dij'?6:3.5));
   rvCard(b,s,idx===prev+1);if(first||idx!==prev+1){while(!S.done){var ev=step(S,false);applyStep(ev,false);if(!ev)break}}}
  else{run.on=false;S=null;clearSearchVis();rvCard(b,s,idx===prev+1)}
- if((b.k==='final'||b.k==='total')&&LB.role==='host'&&lbOpts().multi&&LB.st.scored!==LB.st.round&&LB.scoreSent!==LB.st.round){LB.scoreSent=LB.st.round;var pts={};lbPlayers().forEach(function(p){pts[p.id]=p.submitted?ptsFor(p.len):0});lbSend({type:'score',round:LB.st.round,pts:pts})}
+ if(LB.role==='host'&&LB.opt&&LB.st.scored!==LB.st.round&&LB.scoreSent!==LB.st.round){LB.scoreSent=LB.st.round;var pts={};lbPlayers().forEach(function(p){pts[p.id]=p.submitted?ptsFor(p.len):0});lbSend({type:'score',round:LB.st.round,pts:pts})}
  if(b.k==='total'){RV.mode='final';if(LB.optPath){path={vs:LB.optPath.vs,es:LB.optPath.es,len:LB.optPath.len,cost:LB.optPath.cost,time:LB.optPath.time};buildPathBuf();pathAnim=null}}
  if(b.k==='final'){RV.mode='final';if(LB.optPath){path={vs:LB.optPath.vs,es:LB.optPath.es,len:LB.optPath.len,cost:LB.optPath.cost,time:LB.optPath.time};buildPathBuf();pathAnim=idx===prev+1?{t0:now+200,dur:1600}:null}}
  if(first){var x0=Math.min(G.x[G.s],G.x[G.t]),x1=Math.max(G.x[G.s],G.x[G.t]),y0=Math.min(G.y[G.s],G.y[G.t]),y1=Math.max(G.y[G.s],G.y[G.t]);
@@ -1722,7 +1748,7 @@ function rvIndexOf(id){for(var i=0;i<RV.routes.length;i++)if(RV.routes[i].p.id==
 function pctOver(len){return LB.opt?(len/LB.opt-1)*100:0}
 function isPerfect(len){return LB.opt&&Math.abs(len-LB.opt)<=Math.max(1.5,LB.opt*0.002)}
 function countUp(el,to,fmt,ms){if(!el)return;var t0=performance.now();ms=ms||900;(function f(){var k=clamp((performance.now()-t0)/ms,0,1),e=1-Math.pow(1-k,3);el.textContent=fmt(to*e);if(k<1)requestAnimationFrame(f)})()}
-function rkRow(p,place,cls){var me=LB&&p.id===LB.st.you;return '<div class="rk '+(cls||'')+(me?' me':'')+'" data-pid="'+p.id+'"><span class="n">'+place+'.</span>'+avSVG(p.av,24)+'<span class="nm">'+esc(p.name)+(me?' <small>(du)</small>':'')+'</span><span class="v" data-len="'+p.len+'">'+fDist(p.len)+'</span></div>'}
+function rkRow(p,place,cls){var me=LB&&p.id===LB.st.you;return '<div class="rk '+(cls||'')+(me?' me':'')+'" data-pid="'+p.id+'"><span class="n">'+place+'.</span>'+avSVG(p.av,24)+'<span class="nm">'+esc(p.name)+(me?' <small>(du)</small>':'')+'</span><span class="v" data-len="'+p.len+'">'+lbFmt(p.len)+'</span></div>'}
 function rvShowCard(fresh){var html=fresh?RV.cardA:RV.cardB;if(html==null)return;var tgt=LB&&LB.role==='player'?$('#stageSlot'):$('#stage');if(!tgt)return;tgt.innerHTML=html;
  if(tgt.id==='stage'){tgt.classList.remove('wide');tgt.classList.add('in')}}
 function rvCard(b,s,fresh){var sg=null,h='',rk=ranked(),n=rk.length,sub=subPlayers(),i;
@@ -1733,64 +1759,65 @@ function rvCard(b,s,fresh){var sg=null,h='',rk=ranked(),n=rk.length,sub=subPlaye
  else if(b.k==='fast'){var fs=sub.slice().sort(function(a,c){return a.at-c.at}),f0=fs[0],fl=fs[fs.length-1];
   h=head+'<h3>Am schnellsten abgegeben</h3><div style="display:flex;align-items:center;gap:14px">'+avSVG(f0.av,54)+'<div><b style="font-size:18px">'+esc(f0.name)+'</b><div class="big" id="cu1">0:00</div></div></div><p class="muted" style="margin:10px 0 0">Am längsten überlegt hat <b>'+esc(fl.name)+'</b> mit '+fmtClock(fl.at)+'. Ob sich das gelohnt hat?</p>';
   RV.timers.push(setTimeout(function(){countUp($('#cu1'),f0.at,function(v){return fmtClock(v)},900)},250))}
- else if(b.k==='long'){var lo=rk[n-1],sh=rk[0];h=head+'<h3>Der längste Weg</h3><div style="display:flex;align-items:center;gap:14px">'+avSVG(lo.av,54)+'<div><b style="font-size:18px">'+esc(lo.name)+'</b><div class="big" id="cu1">0 m</div></div></div><p class="muted" style="margin:10px 0 0">Das sind <b>'+fDist(lo.len-sh.len)+'</b> mehr als der kürzeste Weg unter euch. Wer das war? Gleich …</p>';
-  RV.timers.push(setTimeout(function(){countUp($('#cu1'),lo.len,fDist,1100)},250))}
+ else if(b.k==='long'){var lo=rk[n-1],sh=rk[0];h=head+'<h3>Der längste Weg</h3><div style="display:flex;align-items:center;gap:14px">'+avSVG(lo.av,54)+'<div><b style="font-size:18px">'+esc(lo.name)+'</b><div class="big" id="cu1">0 m</div></div></div><p class="muted" style="margin:10px 0 0">Das sind <b>'+lbFmt(lo.len-sh.len)+'</b> mehr als der kürzeste Weg unter euch. Wer das war? Gleich …</p>';
+  RV.timers.push(setTimeout(function(){countUp($('#cu1'),lo.len,lbFmt,1100)},250))}
  else if(b.k==='rank'){var to=s.rankTo,rows='';
-  h=head+'<h3>'+(to===1?'Der kürzeste Weg unter euch':to<=3?'Platz '+to:'Die Rangliste')+'</h3>';
-  if(to<=3){h+=podium(rk.slice(0,3).map(function(p,j){return {p:p,val:j+1===to?'0 m':fDist(p.len)}}),to,fresh,to);for(i=n-1;i>=3;i--)rows+=rkRow(rk[i],i+1,'in');h+='<div id="rkList">'+rows+'</div>'}
+  h=head+'<h3>'+(to===1?(lbHasJam()?'Der schnellste Weg unter euch':'Der kürzeste Weg unter euch'):to<=3?'Platz '+to:'Die Rangliste')+'</h3>';
+  if(to<=3){h+=podium(rk.slice(0,3).map(function(p,j){return {p:p,val:j+1===to?'0 m':lbFmt(p.len)}}),to,fresh,to);for(i=n-1;i>=3;i--)rows+=rkRow(rk[i],i+1,'in');h+='<div id="rkList">'+rows+'</div>'}
   else{for(i=n-1;i>=to-1;i--)rows+=rkRow(rk[i],i+1,(i===0?'first ':'')+'__IN__');h+='<div id="rkList">'+rows+'</div>'}
-  if(to<=3){RV.hl=rvIndexOf(rk[to-1].id);if(fresh)RV.timers.push(setTimeout(function(){countUp($('#cu1'),rk[to-1].len,fDist,to===1?1500:1000)},800))}
+  if(to<=3){RV.hl=rvIndexOf(rk[to-1].id);if(fresh)RV.timers.push(setTimeout(function(){countUp($('#cu1'),rk[to-1].len,lbFmt,to===1?1500:1000)},800))}
   if(fresh&&to>3){var els=null;RV.timers.push(setTimeout(function(){els=$$('#rkList .rk');var newOnes=els.filter(function(e,j){return j>=els.length-(to<=3?1:Math.max(1,n-3))});
    var dt=to<=3?(to===1?1500:1000):clamp(3500/Math.max(1,newOnes.length),220,650);$$('#rkList .rk').forEach(function(e){if(newOnes.indexOf(e)<0)e.classList.add('in')});
    newOnes.forEach(function(e,j){RV.timers.push(setTimeout(function(){e.classList.add('in');var id=e.dataset.pid,ix=rvIndexOf(id);RV.hl=ix;dirty=true},to<=3?dt:j*dt))})},60))}
-  if(to===1&&n>=2)h+='<div class="st-grid"><div><b>'+fDist(rk.reduce(function(a,p){return a+p.len},0)/n)+'</b><span>Durchschnitt</span></div><div><b>'+fDist(rk[n-1].len-rk[0].len)+'</b><span>Abstand 1. zu Letztem</span></div><div><b>'+n+'</b><span>Abgaben</span></div></div>'}
+  if(to===1&&n>=2)h+='<div class="st-grid"><div><b>'+lbFmt(rk.reduce(function(a,p){return a+p.len},0)/n)+'</b><span>Durchschnitt</span></div><div><b>'+lbFmt(rk[n-1].len-rk[0].len)+'</b><span>Abstand 1. zu Letztem</span></div><div><b>'+n+'</b><span>Abgaben</span></div></div>'}
  else if(b.k==='dij'||b.k==='astar'){var isD=b.k==='dij';
   h=head+'<h3>'+(isD?'Jetzt rechnet Dijkstra':'Jetzt rechnet A*')+'</h3><p class="muted" style="margin:0 0 8px">'+(isD?'Er prüft vom Start aus Kreuzung für Kreuzung – in alle Richtungen gleichmäßig.':'A* schätzt mit der Luftlinie, wie weit es noch ist, und sucht deshalb gezielt Richtung Ziel.')+'</p>'+
    '<div class="vs"><div'+(isD?' class="on"':'')+'><div class="st-k">Dijkstra</div><b class="big" id="cntD">'+(isD?'0':LB.expD)+'</b><div class="muted">Kreuzungen geprüft</div></div><div'+(isD?'':' class="on"')+'><div class="st-k">A*</div><b class="big" id="cntA">'+(isD?'–':'0')+'</b><div class="muted">Kreuzungen geprüft</div></div></div><p id="algRes" class="headline" style="margin:10px 0 0"></p>';
   RV.cnt={el:isD?'#cntD':'#cntA',isD:isD}}
  else if(b.k==='final'){var best=rk[0],opt=LB.opt;var hl;
-  if(!best)hl='Niemand hat abgegeben – der Algorithmus gewinnt kampflos: <b>'+fDist(opt)+'</b>.';
+  if(!best)hl='Niemand hat abgegeben – der Algorithmus gewinnt kampflos: <b>'+lbFmt(opt)+'</b>.';
   else if(best.len<opt-1.5)hl='<b>'+esc(best.name)+'</b> ist sogar kürzer als der Algorithmus?! Das sollte eigentlich nicht gehen. Wahrscheinlich ein Weg, den es in den Kartendaten so nicht gibt.';
   else if(isPerfect(best.len))hl=rk.filter(function(p){return isPerfect(p.len)}).map(function(p){return '<b>'+esc(p.name)+'</b>'}).join(', ')+' '+(rk.filter(function(p){return isPerfect(p.len)}).length>1?'haben':'hat')+' <b>genau den Weg des Algorithmus</b> gefunden. Respekt!';
-  else hl='Der beste Mensch, <b>'+esc(best.name)+'</b>, lag nur <b>'+nf(pctOver(best.len),1)+' %</b> über dem kürzesten Weg.';
-  h=head+'<h3>Mensch gegen Maschine</h3><div style="display:flex;align-items:baseline;gap:10px"><span class="big" id="cu1">0 m</span><span class="muted">kürzester möglicher Weg (Dijkstra = A*)</span></div><p class="headline">'+hl+'</p>';
+  else hl='Der beste Mensch, <b>'+esc(best.name)+'</b>, lag nur <b>'+nf(pctOver(best.len),1)+' %</b> über dem '+(lbHasJam()?'schnellsten':'kürzesten')+' Weg.';
+  h=head+'<h3>Mensch gegen Maschine</h3><div style="display:flex;align-items:baseline;gap:10px"><span class="big" id="cu1">0 m</span><span class="muted">'+(lbHasJam()?'schnellster':'kürzester')+' möglicher Weg (Dijkstra = A*)</span></div><p class="headline">'+hl+'</p>';
   var mx=Math.max(1,rk.length?pctOver(rk[n-1].len):1);
   rk.forEach(function(p,j){var pc=pctOver(p.len),perf=isPerfect(p.len),me=LB&&p.id===LB.st.you;
-   h+='<div class="rk in'+(me?' me':'')+'" style="grid-template-columns:26px 24px 1fr auto"><span class="n">'+(j+1)+'.</span>'+avSVG(p.av,24)+'<div><span class="nm">'+esc(p.name)+(me?' <small>(du)</small>':'')+'</span><div class="dbar"><i data-w="'+(perf?2:Math.max(2,pc/mx*100))+'" style="background:'+PCOL[p.color%12]+'"></i></div></div><span class="v">'+(perf?'<span class="badge2 b-perf">optimal</span>':'+'+nf(pc,1)+' %')+(lbOpts().multi?'<small class="pts">+'+fPts(ptsFor(p.len))+'</small>':'')+'</span></div>'});
-  RV.timers.push(setTimeout(function(){countUp($('#cu1'),opt,fDist,1200);$$('#stage .dbar i').forEach(function(e,j){RV.timers.push(setTimeout(function(){e.style.width=e.dataset.w+'%'},120*j))})},200))}
+   h+='<div class="rk in'+(me?' me':'')+'" style="grid-template-columns:26px 24px 1fr auto"><span class="n">'+(j+1)+'.</span>'+avSVG(p.av,24)+'<div><span class="nm">'+esc(p.name)+(me?' <small>(du)</small>':'')+'</span><div class="dbar"><i data-w="'+(perf?2:Math.max(2,pc/mx*100))+'" style="background:'+PCOL[p.color%12]+'"></i></div></div><span class="v">'+(perf?'<span class="badge2 b-perf">optimal</span>':'+'+nf(pc,1)+' %')+(showTotals()?'<small class="pts">+'+fPts(ptsFor(p.len))+'</small>':'')+'</span></div>'});
+  RV.timers.push(setTimeout(function(){countUp($('#cu1'),opt,lbFmt,1200);$$('#stage .dbar i').forEach(function(e,j){RV.timers.push(setTimeout(function(){e.style.width=e.dataset.w+'%'},120*j))})},200))}
  if(b.k==='total'){var all=lbPlayers().map(function(p){var add=LB.st.scored===LB.st.round?0:(p.submitted?ptsFor(p.len):0);var last=LB.st.scored===LB.st.round?(p.hist[p.hist.length-1]||0):add;return {p:p,tot:(p.total||0)+add,last:last}}).sort(function(a,c){return c.tot-a.tot});
   h=head+'<h3>Gesamtwertung nach Runde '+(LB.st.round||1)+'</h3>'+podium(all.slice(0,3).map(function(x){return {p:x.p,val:fPts(x.tot)}}),1,fresh,0);
   for(i=3;i<all.length;i++){var x=all[i],me=LB&&x.p.id===LB.st.you;h+='<div class="rk in'+(me?' me':'')+'"><span class="n">'+(i+1)+'.</span>'+avSVG(x.p.av,24)+'<span class="nm">'+esc(x.p.name)+(me?' <small>(du)</small>':'')+'</span><span class="v">'+fPts(x.tot)+'<small>+'+fPts(x.last)+'</small></span></div>'}}
  RV.cardA=h.replace(/__IN__/g,fresh?'':'in');RV.cardB=h.replace(/__IN__/g,'in').replace(/>0:00</g,'>'+(b.k==='fast'?fmtClock((sub.slice().sort(function(a,c){return a.at-c.at})[0]||{}).at||0):'0:00')+'<');
- RV.cardB=RV.cardB.replace(/id="cu1">0 m</,'id="cu1">'+fDist(b.k==='final'?LB.opt:b.k==='long'?(rk[n-1]||{}).len||0:b.k==='rank'&&s.rankTo<=3?(rk[s.rankTo-1]||{}).len||0:0)+'<');
+ RV.cardB=RV.cardB.replace(/id="cu1">0 m</,'id="cu1">'+lbFmt(b.k==='final'?LB.opt:b.k==='long'?(rk[n-1]||{}).len||0:b.k==='rank'&&s.rankTo<=3?(rk[s.rankTo-1]||{}).len||0:0)+'<');
  RV.cardB=RV.cardB.replace(/data-w="([\d.]+)" style="/g,'data-w="$1" style="width:$1%;');
  rvShowCard(fresh)}
 function lobbySearchDone(){if(!RV.cnt)return;var r=$('#algRes'),isD=RV.cnt.isD,el=$(RV.cnt.el);if(el)el.textContent=S.exp.toLocaleString('de-DE');
- if(r)r.innerHTML=isD?'Gefunden: <b>'+fDist(path.len)+'</b>. Dafür hat Dijkstra <b>'+S.exp.toLocaleString('de-DE')+'</b> Kreuzungen geprüft.':'Gleicher Weg, <b>'+fDist(path.len)+'</b> – aber nur <b>'+S.exp.toLocaleString('de-DE')+'</b> statt '+LB.expD.toLocaleString('de-DE')+' Kreuzungen, also <b>'+nf((1-S.exp/LB.expD)*100,0)+' % weniger Arbeit</b>.';
+ if(r)r.innerHTML=isD?'Gefunden: <b>'+lbFmt(path.cost)+'</b>. Dafür hat Dijkstra <b>'+S.exp.toLocaleString('de-DE')+'</b> Kreuzungen geprüft.':'Gleicher Weg, <b>'+lbFmt(path.cost)+'</b> – aber nur <b>'+S.exp.toLocaleString('de-DE')+'</b> statt '+LB.expD.toLocaleString('de-DE')+' Kreuzungen, also <b>'+nf((1-S.exp/LB.expD)*100,0)+' % weniger Arbeit</b>.';
  RV.cnt=null}
 function rvNext(d){if(!LB||!LB.st)return;var n=clamp(LB.beat+d,0,RV.beats.length-1);if(n!==LB.beat)lbSend({type:'phase',phase:'reveal',step:n})}
 function rvPanelHost(){var h='',b=RV.beats,i=LB.beat;if(!b.length)return '<p class="muted">Lade …</p>';
  var nx=b[i+1];
  h+='<div class="card"><div class="st-k">Aufdeckung '+(i+1)+' von '+b.length+'</div><h3 style="margin:4px 0 10px">'+esc(b[i].t)+'</h3>'+
-  (nx?'<button class="btn primary" id="rvNext" style="width:100%">Weiter: '+esc(nx.t)+'</button>':'<button class="btn primary" id="rvAgain" style="width:100%">Neue Runde, gleiche Strecke</button><button class="btn" id="rvPick" style="width:100%;margin-top:8px">Neue Strecke wählen</button>')+
+  (nx?'<button class="btn primary" id="rvNext" style="width:100%">Weiter: '+esc(nx.t)+'</button>':'<button class="btn primary" id="rvAgain" style="width:100%">Neue Runde, gleiche Strecke</button><button class="btn" id="rvLobby" style="width:100%;margin-top:8px">Zurück in die Lobby (Staus, Optionen)</button><button class="btn" id="rvPick" style="width:100%;margin-top:8px">Neue Strecke wählen</button>')+
   '<div class="row" style="margin-top:8px"><button class="btn small" id="rvPrev"'+(i>0?'':' disabled')+'>← Zurück</button></div></div>'+(nx?'':optsCard());
  var sub=subPlayers(),shown=RV.s?RV.s.routes:0;
  if(sub.length){h+='<h2>Wege auf dem Bildschirm</h2><div class="card" style="padding:6px 10px">';
   sub.forEach(function(p,k){var rev=k<shown,vis=rev&&!RV.hidden[p.id];
-   h+='<label class="vrow'+(rev?'':' dim')+'"><input type="checkbox" data-vis="'+p.id+'"'+(vis?' checked':'')+(rev?'':' disabled')+'>'+avSVG(p.av,24)+'<span>'+esc(p.name)+'</span>'+(rev&&RV.s&&RV.s.rankTo!==null&&ranked().findIndex(function(x){return x.id===p.id})>=RV.s.rankTo-1?'<b>'+fDist(p.len)+'</b>':'<span class="muted">'+(rev?'':'noch verdeckt')+'</span>')+'</label>'});
+   h+='<label class="vrow'+(rev?'':' dim')+'"><input type="checkbox" data-vis="'+p.id+'"'+(vis?' checked':'')+(rev?'':' disabled')+'>'+avSVG(p.av,24)+'<span>'+esc(p.name)+'</span>'+(rev&&RV.s&&RV.s.rankTo!==null&&ranked().findIndex(function(x){return x.id===p.id})>=RV.s.rankTo-1?'<b>'+lbFmt(p.len)+'</b>':'<span class="muted">'+(rev?'':'noch verdeckt')+'</span>')+'</label>'});
   h+='<div class="row" style="margin:6px 0"><button class="btn small" id="visAll">Alle zeigen</button><button class="btn small" id="visNone">Alle ausblenden</button></div></div>'}
  return h}
-function rvPanelPlayer(me){var h='<div class="card" id="stageSlot" style="background:var(--card)"></div>';if(lbOpts().multi&&me)h+='<div class="mine"><div class="st-k">Deine Gesamtpunkte</div><div class="big">'+fPts((me.total||0)+(LB.st.scored===LB.st.round||!RV.s||!RV.s.final?0:(me.submitted?ptsFor(me.len):0)))+'</div></div>';
+function rvPanelPlayer(me){var h='<div class="card" id="stageSlot" style="background:var(--card)"></div>';if(showTotals()&&me)h+='<div class="mine"><div class="st-k">Deine Gesamtpunkte</div><div class="big">'+fPts((me.total||0)+(LB.st.scored===LB.st.round||!RV.s||!RV.s.final?0:(me.submitted?ptsFor(me.len):0)))+'</div></div>';
  if(me&&me.submitted&&me.len&&RV.s){var rk=ranked(),pl=rk.findIndex(function(p){return p.id===me.id})+1;
   h+='<div class="mine">'+'<div class="st-k">Dein Ergebnis</div>';
-  if(RV.s.rankTo!==null&&pl>=RV.s.rankTo)h+='<div class="big">Platz '+pl+'</div><div>'+fDist(me.len)+' · '+rk.length+' Abgaben</div>';else h+='<div>'+fDist(me.len)+'</div><div class="muted">Dein Platz wird gleich aufgedeckt …</div>';
-  if(RV.s.final)h+='<div style="margin-top:6px">'+(isPerfect(me.len)?'<span class="badge2 b-perf">Genau der Weg des Algorithmus!</span>':'+'+nf(pctOver(me.len),1)+' % zum kürzesten Weg')+(lbOpts().multi?' · <b>+'+fPts(ptsFor(me.len))+'</b>':'')+'</div>';
+  if(RV.s.rankTo!==null&&pl>=RV.s.rankTo)h+='<div class="big">Platz '+pl+'</div><div>'+lbFmt(me.len)+' · '+rk.length+' Abgaben</div>';else h+='<div>'+lbFmt(me.len)+'</div><div class="muted">Dein Platz wird gleich aufgedeckt …</div>';
+  if(RV.s.final)h+='<div style="margin-top:6px">'+(isPerfect(me.len)?'<span class="badge2 b-perf">Genau der Weg des Algorithmus!</span>':'+'+nf(pctOver(me.len),1)+' % zum kürzesten Weg')+(showTotals()?' · <b>+'+fPts(ptsFor(me.len))+'</b>':'')+'</div>';
   h+='</div>'}
  return h}
 function rvBindPanel(){var q=function(s){return $('#lobbyUI').querySelector(s)};
  if(q('#rvNext'))q('#rvNext').onclick=function(){rvNext(1)};if(q('#rvPrev'))q('#rvPrev').onclick=function(){rvNext(-1)};
  if(q('#rvAgain'))q('#rvAgain').onclick=function(){lbSend({type:'phase',phase:'draw',step:0})};
  if(q('#rvPick'))q('#rvPick').onclick=pickStart;
+ if(q('#rvLobby'))q('#rvLobby').onclick=function(){lbSend({type:'phase',phase:'lobby',step:0})};
  $$('#lobbyUI [data-vis]').forEach(function(c){c.onchange=function(){if(c.checked)delete RV.hidden[c.dataset.vis];else RV.hidden[c.dataset.vis]=1;dirty=true}});
  if(q('#visAll'))q('#visAll').onclick=function(){RV.hidden={};renderLobby();dirty=true};
  if(q('#visNone'))q('#visNone').onclick=function(){subPlayers().forEach(function(p){RV.hidden[p.id]=1});renderLobby();dirty=true}}
