@@ -2,8 +2,10 @@
 
 A*-Algorithmus (und Dijkstra) auf OpenStreetMap, Schritt für Schritt animiert.
 
-Live:
 - Version 1: https://matheafl.mikaaaa.com
-- Version 2: https://matheafl.mikaaaa.com/vers2
+- Version 2: https://matheafl.mikaaaa.com/vers2 (mit „Zusammen ausprobieren“)
 
-Statische Seite in `public/`, ausgeliefert als Cloudflare Worker (Static Assets, siehe `wrangler.jsonc`).
+## Aufbau
+- `public/` – statische Seiten (Version 1 und `vers2/`)
+- `worker/index.js` – Cloudflare Worker: liefert `public/` aus und betreibt die Mehrspieler-Lobby (`/api/lobby…`) mit einem Durable Object pro Lobby (WebSocket)
+- `wrangler.jsonc` – Worker-Name, Domain, Durable-Object-Binding und Migration

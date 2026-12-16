@@ -1,7 +1,12 @@
 {
   "name": "matheafl",
+  "main": "worker/index.js",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./public" },
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+  "durable_objects": {
+    "bindings": [ { "name": "LOBBY", "class_name": "Lobby" } ]
+  },
+  "migrations": [ { "tag": "v1", "new_sqlite_classes": ["Lobby"] } ],
   "routes": [
     { "pattern": "matheafl.mikaaaa.com", "custom_domain": true }
   ]
