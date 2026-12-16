@@ -304,6 +304,7 @@ table.cmp th{font-size:12px;color:var(--mut);font-weight:600}
       <p id="mtnHint"></p>
     </div>
     <div id="toast"></div>
+    <div id="demoBadge" class="fl" style="display:none;left:10px;top:calc(62px + env(safe-area-inset-top,0px));padding:6px 10px;font-size:12.5px;max-width:230px"><b>Demo-Netz</b> – künstliche Straßen, nicht die echten. Tippe auf „Neu“ und lade nochmal.</div>
     <div id="loading"><div><span class="spin"></span><span id="loadTxt">Lade …</span></div></div>
     <div id="attrib">© OpenStreetMap-Mitwirkende</div>
   </div>
@@ -512,12 +513,15 @@ function drawTiles(fade){
  pumpTiles();gcTiles()}
 
 /* ================= Overpass ================= */
-var EPS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+var EPS=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 function fetchTO(url,opt,ms){return new Promise(function(res,rej){var ctl=window.AbortController?new AbortController():null,done=false;if(ctl)opt.signal=ctl.signal;
  var to=setTimeout(function(){if(!done){done=true;if(ctl)ctl.abort();rej(new Error('timeout'))}},ms);
  fetch(url,opt).then(function(r){if(done)return;done=true;clearTimeout(to);res(r)},function(e){if(done)return;done=true;clearTimeout(to);rej(e)})})}
-function overpass(q,ms){var i=0;function next(){if(i>=EPS.length)return Promise.reject(new Error('overpass'));var ep=EPS[i++];
- return fetchTO(ep,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(q)},ms||20000).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}).catch(function(){return next()})}
+function overpass(q,ms,onTry){var i=0;
+ function ok(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json().then(function(d){if(!d||!d.elements||(!d.elements.length&&d.remark))throw new Error('remark');return d})}
+ function next(){if(i>=EPS.length)return Promise.reject(new Error('overpass'));var ep=EPS[i++];if(onTry)onTry(i,EPS.length);
+  return fetchTO(ep,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(q)},ms||25000).then(ok)
+   .catch(function(){return fetchTO(ep+'?data='+encodeURIComponent(q),{method:'GET'},ms||25000).then(ok)}).catch(function(){return next()})}
  return next()}
 
 /* ================= State ================= */
@@ -934,7 +938,7 @@ $('#jamR').oninput=function(){$('#jamRVal').textContent=this.value+' m'};
 
 /* ================= Load graph ================= */
 function loading(on,t){$('#loading').style.display=on?'flex':'none';if(t)$('#loadTxt').textContent=t}
-var busy=false;
+var busy=false,loadFail=null;
 function loadGraph(){if(pts.length<2||busy)return;var a=pts[0],b=pts[1],d=hav(a.lat,a.lon,b.lat,b.lon);
  if(d>6000){toast('Start und Ziel liegen zu weit auseinander (max. ca. 6 km Luftlinie).');return}
  if(d<60){toast('Start und Ziel liegen zu nah beieinander.');return}
@@ -942,8 +946,11 @@ function loadGraph(){if(pts.length<2||busy)return;var a=pts[0],b=pts[1],d=hav(a.
  var lp=pad/Math.cos(a.lat*PI/180);var bb={s:Math.min(a.lat,b.lat)-pad,n:Math.max(a.lat,b.lat)+pad,w:Math.min(a.lon,b.lon)-lp,e:Math.max(a.lon,b.lon)+lp};
  var md=mode,types=md==='car'?CAR:FOOT,flt=md==='car'?'["access"!~"^(no|private)$"]["motor_vehicle"!~"^(no|private)$"]["service"!~"^(parking_aisle|driveway|drive-through)$"]':'["access"!~"^(no|private)$"]["foot"!~"^no$"]';
  var q='[out:json][timeout:25];way["highway"~"^('+types+')$"]'+flt+'('+bb.s.toFixed(6)+','+bb.w.toFixed(6)+','+bb.n.toFixed(6)+','+bb.e.toFixed(6)+');out body qt;>;out skel qt;';
- busy=true;updUI();loading(true,'Lade Straßen von OpenStreetMap …');
- overpass(q,20000).then(function(d){return d},function(){return demoData(bb.s,bb.w,bb.n,bb.e)}).then(function(d){
+ busy=true;loadFail=null;updUI();loading(true,'Lade echte Straßen von OpenStreetMap …');
+ overpass(q,25000,function(i,n){loading(true,'Lade echte Straßen von OpenStreetMap … (Server '+i+' von '+n+')')}).then(function(d){finishLoad(d,md,bb,a,b)},
+  function(){busy=false;loading(false);loadFail={md:md,bb:bb,a:a,b:b};updUI();toast('Die OpenStreetMap-Server antworten gerade nicht.')})}
+function useDemo(){var f=loadFail;if(!f)return;loadFail=null;busy=true;finishLoad(demoData(f.bb.s,f.bb.w,f.bb.n,f.bb.e),f.md,f.bb,f.a,f.b)}
+function finishLoad(d,md,bb,a,b){
   loading(true,'Baue den Graphen …');setTimeout(function(){busy=false;loading(false);
    var g=buildGraph(d,md,bb);if(!g){toast('Hier wurden keine passenden Straßen gefunden.');updUI();return}
    if(G)freeGraph();G=g;G.crit=md==='car'?crit:'dist';if(blds&&blds.els)buildBlds(blds.els);
@@ -956,9 +963,10 @@ function loadGraph(){if(pts.length<2||busy)return;var a=pts[0],b=pts[1],d=hav(a.
    $('#narr').innerHTML=(d.demo?'<b>Demo-Netz:</b> OpenStreetMap war gerade nicht erreichbar, deshalb siehst du ein künstliches Straßennetz. Der Algorithmus funktioniert genauso.<br>':'')+
     'Aus <b>'+(d.elements?d.elements.length:0).toLocaleString('de-DE')+'</b> OSM-Elementen wurde ein Graph mit <b>'+G.n.toLocaleString('de-DE')+'</b> Knoten und <b>'+G.m.toLocaleString('de-DE')+'</b> Kanten. Nur Kreuzungen und Sackgassen sind Knoten, Kurvenpunkte gehören zur Kante.'+
     (md==='car'?' Einbahnstraßen sind gerichtete Kanten.':'');
-   dirty=true},30)})}
+   $('#demoBadge').style.display=d.demo?'':'none';
+   dirty=true},30)}
 function freeGraph(){var g=G;[g.edgeBuf,g.eStBuf,g.eJamBuf,g.nPosBuf,g.nZBuf,g.nStBuf,g.treeBuf].forEach(function(b){gl.deleteBuffer(b)});clearSearchVis()}
-function resetAll(){run.on=false;S=null;if(G)freeGraph();G=null;pts=[];reveal=null;stopCar();$('#narr').innerHTML='<span class="muted">Hier erscheint jeder einzelne Schritt der Suche.</span>';$('#info').style.display='none';
+function resetAll(){loadFail=null;$('#demoBadge').style.display='none';run.on=false;S=null;if(G)freeGraph();G=null;pts=[];reveal=null;stopCar();$('#narr').innerHTML='<span class="muted">Hier erscheint jeder einzelne Schritt der Suche.</span>';$('#info').style.display='none';
  renderQueue();updUI();dirty=true}
 
 /* ================= UI ================= */
@@ -966,9 +974,10 @@ function toast(t){var el=$('#toast');el.textContent=t;el.classList.add('on');cle
 function phase(){if(!G)return pts.length<2?0:1;if(!S)return 1.5;if(!S.done)return 2;return 3}
 function updUI(){var ph=phase(),main=$('#ctaMain'),stp=$('#ctaStep'),txt='';
  var idx=ph===0?0:ph===1?1:ph===3?3:2;$$('#phases li').forEach(function(li,i){li.className=(i<idx||(ph===3&&S&&S.found))?'done':i===idx?'on':''});
- main.disabled=false;stp.style.display='none';$('#presets').style.display=G?'none':'';$('#speedRow').style.display=G?'':'none';
+ main.disabled=false;stp.style.display='none';stp.textContent='Schritt ⏭';$('#presets').style.display=G?'none':'';$('#speedRow').style.display=G?'':'none';
  if(busy){txt='Die Straßen werden geladen und in einen Graphen umgewandelt …';main.textContent='Lade …';main.disabled=true}
  else if(ph===0){txt=pts.length===0?'<b>Tippe auf die Karte</b>, um den <b>Startpunkt</b> zu setzen, oder wähle ein Beispiel.':'Jetzt den <b>Zielpunkt</b> antippen (max. 6 km entfernt).';main.textContent='Straßennetz laden';main.disabled=true}
+ else if(ph===1&&loadFail){txt='<b>Die OpenStreetMap-Server antworten gerade nicht</b> (meist überlastet). Versuch es in ein paar Sekunden nochmal. Oder nimm ein künstliches Demo-Netz, das passt aber nicht zu den Straßen auf der Karte.';main.textContent='↻ Nochmal laden';stp.style.display='';stp.textContent='Demo-Netz'}
  else if(ph===1){txt='Start und Ziel stehen. Jetzt werden alle Straßen rundherum geladen und in einen <b>Graphen</b> verwandelt: Kreuzungen werden Knoten, Straßenabschnitte Kanten.';main.textContent='Straßennetz laden'}
  else if(ph===1.5){txt='Der Graph steht. <b>'+algName()+'</b> sucht jetzt vom Start aus. Du kannst flüssig zuschauen oder Schritt für Schritt gehen.';main.textContent='▶ Suche starten';stp.style.display=''}
  else if(ph===2){txt=run.paused?'Pausiert. Mit „Schritt“ geht es einzeln weiter.':'<b>'+algName()+'</b> sucht … Orange = abgearbeitet, blau = Warteschlange.';main.textContent=run.paused?'▶ Weiter':'⏸ Pause';stp.style.display=''}
@@ -1001,7 +1010,7 @@ $('#ctaMain').onclick=function(){var ph=phase();
  if(ph===1.5){startSearch(false);updUI();return}
  if(ph===2){run.paused=!run.paused;updUI();updLive();return}
  if(ph===3){if(!S.found){startSearch(false);return}if(carAnim){stopCar();return}startCar()}};
-$('#ctaStep').onclick=function(){if(!G)return;if(!S||S.done)startSearch(true);run.paused=true;var ev=step(S,true);applyStep(ev,true);if(ev&&!S.done)narrate(ev);updLive();updUI();dirty=true};
+$('#ctaStep').onclick=function(){if(!G){if(loadFail)useDemo();return}if(!S||S.done)startSearch(true);run.paused=true;var ev=step(S,true);applyStep(ev,true);if(ev&&!S.done)narrate(ev);updLive();updUI();dirty=true};
 $('#ctaReset').onclick=function(){resetAll();toast('Alles zurückgesetzt')};
 $('#speed').oninput=speedLabel;speedLabel();
 function seg_(id,cb){$$(id+' button').forEach(function(b){b.onclick=function(){$$(id+' button').forEach(function(x){x.classList.toggle('on',x===b)});cb(b.dataset.v)}})}
