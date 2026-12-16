@@ -231,6 +231,15 @@ body:not(.lobby) #lobbyUI{display:none}
 body.lobby #lbMenuWrap{display:none}
 .hd{align-items:center}
 #lbMenuBtn{color:var(--acc);border-color:var(--acc);font-weight:600}
+
+#panel{transition:margin .28s ease}
+#panelTgl{left:10px;top:calc(10px + env(safe-area-inset-top,0px));display:flex;align-items:center;gap:7px;padding:8px 11px;cursor:pointer;font-size:13.5px;color:var(--fg);z-index:7}
+#panelTgl span{font-weight:500}
+@media (min-width:820px){body.pclosed #panel{margin-left:-410px}}
+@media (max-width:819px){body.pclosed #panel{display:none}body.pclosed #mapwrap{height:100%!important}#panelTgl span{display:none}}
+#fNext{position:absolute;right:16px;bottom:30px;display:none;z-index:7;min-width:0;flex:none;padding:12px 18px;font-size:15px;box-shadow:var(--sh)}
+body.pclosed.lb-host.lb-reveal #fNext{display:block}
+#demoBadge{top:calc(110px + env(safe-area-inset-top,0px))!important}
 </style>
 </head>
 <body>
@@ -346,6 +355,8 @@ body.lobby #lbMenuWrap{display:none}
       <svg id="car" viewBox="0 0 30 30"><circle cx="15" cy="15" r="13" fill="#111827" stroke="#fff" stroke-width="2.5"/><path d="M15 6 L22 21 L15 17.5 L8 21 Z" fill="#fff"/></svg>
       <div id="labels"></div>
     </div>
+    <button id="panelTgl" class="fl" title="Seitenleiste ein-/ausklappen" aria-label="Seitenleiste ein- oder ausklappen"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="3" width="14" height="12" rx="2"/><path d="M7 3v12"/></svg><span id="panelTglTxt">Ausblenden</span></button>
+    <button id="fNext" class="fl btn primary"></button>
     <div id="viewseg" class="fl"><button data-v="2d" class="on">2D</button><button data-v="3d">3D</button></div>
     <div id="mapbtns" class="fl">
       <button id="zIn" title="Hineinzoomen">+</button>
@@ -1254,6 +1265,12 @@ $('#zIn').onclick=function(){flyTo({zoom:cam.zoom+1},300)};$('#zOut').onclick=fu
 $('#rotL').onclick=function(){flyTo({bearing:cam.bearing-45,pitch:Math.max(cam.pitch,viewMode==='2d'?0:cam.pitch)},500)};$('#rotR').onclick=function(){flyTo({bearing:cam.bearing+45},500)};
 $('#compass').onclick=function(){flyTo({bearing:0},500)};
 $('#bldBtn').onclick=function(){if(blds){gl.deleteBuffer(blds.buf);blds=null;this.classList.remove('on');dirty=true;return}this.classList.add('on');loadBuildings()};
+function setPanel(open){document.body.classList.toggle('pclosed',!open);$('#panelTglTxt').textContent=open?'Ausblenden':'Seitenleiste';try{localStorage.setItem('panelOpen',open?'1':'0')}catch(e){}
+ setTimeout(resize,30);setTimeout(resize,320)}
+$('#panelTgl').onclick=function(){setPanel(document.body.classList.contains('pclosed'))};
+if(window.innerWidth>=820&&lsGetP('panelOpen')==='0')setPanel(false);
+function lsGetP(k){try{return localStorage.getItem(k)}catch(e){return null}}
+$('#fNext').onclick=function(){rvNext(1)};
 $('#bigBtn').onclick=function(){document.body.classList.toggle('mapbig');setTimeout(resize,50)};
 var PRE={ber:[[52.5219,13.4132],[52.5163,13.3777]],muc:[[48.1374,11.5755],[48.1508,11.5803]],stu:[[48.7840,9.1817],[48.7758,9.1625]],hd:[[49.4094,8.6942],[49.4038,8.6765]]};
 $$('#presets button').forEach(function(b){b.onclick=function(){var p=PRE[b.dataset.pre];resetAll();pts=[{lat:p[0][0],lon:p[0][1]},{lat:p[1][0],lon:p[1][1]}];
@@ -1355,7 +1372,7 @@ function enterLobby(o){LB={role:o.role,code:o.code,token:o.token||null,id:o.id||
  if(G)lobbyOnGraph();lbConnect();renderLobby();dirty=true;
  clearInterval(lbTickT);lbTickT=setInterval(lobbyTick,500)}
 function leaveLobby(){if(!LB)return;LB.closed=true;try{LB.ws.close()}catch(e){}clearInterval(lbPingT);clearInterval(lbTickT);LB=null;DR=null;freeRL(drRL);drRL=null;rvClear();
- document.body.classList.remove('lobby','lb-player','lb-host');setParam(null);altOn=$('#altCk').checked;ghostOn=$('#ghostCk').checked;tool='pts';
+ document.body.classList.remove('lobby','lb-player','lb-host','lb-reveal');setParam(null);altOn=$('#altCk').checked;ghostOn=$('#ghostCk').checked;tool='pts';
  $$('#toolSeg button').forEach(function(x){x.classList.toggle('on',x.dataset.v==='pts')});$('#stage').classList.remove('in','wide');$('#stage').innerHTML='';updUI();dirty=true}
 function lbSend(o){if(LB&&LB.ws&&LB.ws.readyState===1)LB.ws.send(JSON.stringify(o))}
 function lbConnect(){if(!LB||LB.closed)return;var ws;try{ws=new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/api/lobby/'+LB.code+'/ws')}catch(e){return}
@@ -1442,7 +1459,8 @@ function renderLobby(){if(!LB)return;var el=$('#lobbyUI'),st=LB.st,h='',ps=lbPla
  if(q('#drClear'))q('#drClear').onclick=function(){drReset();drChanged()};
  if(q('#drSubmit'))q('#drSubmit').onclick=drSubmit;
  if(q('#drEdit'))q('#drEdit').onclick=function(){lbSend({type:'unsubmit'});drReset()};
- rvBindPanel();if(LB.role==='player'&&LB.st.phase==='reveal')rvShowCard(false);lobbyTick();renderLobbyStage()}
+ rvBindPanel();if(LB.role==='player'&&LB.st.phase==='reveal')rvShowCard(false);
+ document.body.classList.toggle('lb-reveal',st.phase==='reveal');var fn=$('#fNext'),nb=RV.beats[LB.beat+1];fn.textContent=nb?'Weiter: '+nb.t+' ›':'Fertig';fn.disabled=!nb;lobbyTick();renderLobbyStage()}
 
 function pickStart(){if(!LB)return;LB.picking=true;LB.pick=[];LB.pickMode=G?G.mode:mode;rvClear();$('#stage').classList.remove('in','wide');renderLobby();dirty=true;toast('Tippe auf die Karte: erst Start, dann Ziel')}
 function pickTap(x,y){var g=ground(x,y);if(!g)return;var ll=localLL(g[0],g[1]);if(LB.pick.length>=2)LB.pick=[];LB.pick.push(ll);renderLobby();dirty=true}
