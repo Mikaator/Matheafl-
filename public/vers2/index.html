@@ -733,7 +733,10 @@ function routeLine(vs,es,zfun){var segs=0,i;for(i=0;i<es.length;i++)segs+=G.ePts
  for(i=0;i<vs.length;i++){jn[i*4]=G.x[vs[i]];jn[i*4+1]=G.y[vs[i]];jn[i*4+2]=zfun(vs[i],i);jn[i*4+3]=0}
  return {buf:mkBuf(a),n:o/7,jbuf:mkBuf(jn),jn:vs.length}}
 function freeRL(r){if(!r)return;gl.deleteBuffer(r.buf);gl.deleteBuffer(r.jbuf)}
-function buildPathBuf(){if(!path)return;freeRL(path.rl);path.rl=routeLine(path.vs,path.es,function(v){return val(v)})}
+function buildPathBuf(){if(!path)return;freeRL(path.rl);path.rl=routeLine(path.vs,path.es,function(v){return val(v)});
+ var poly=[];for(var i=0;i<path.es.length;i++){var pl=edgePolyFrom(path.es[i],path.vs[i]);for(var j=(i?1:0);j<pl.length;j++)poly.push(pl[j])}path.poly=poly}
+var pathAnim=null;
+function pathK(now){return pathAnim?clamp((now-pathAnim.t0)/pathAnim.dur,0,1):1}
 var selRL=null;
 function buildSelBuf(){freeRL(selRL);selRL=null;if(selNode<0||!S||S.st[selNode]===0)return;var vs=[],es=[];for(var v=selNode;v!==G.s&&v>=0;v=S.par[v]){vs.push(v);es.push(S.pe[v]);if(vs.length>G.n)return}
  vs.push(G.s);vs.reverse();es.reverse();selRL=routeLine(vs,es,function(v){return val(v)})}
@@ -786,7 +789,7 @@ function algName(){return alg==='dijkstra'?'Dijkstra':alg==='greedy'?'Greedy':(W
 function clearSearchVis(){if(!G)return;var i;
  for(i=0;i<G.vcount;i++)if(G.eSt[i]!==3)G.eSt[i]=0;G.dE=[0,G.vcount];
  for(i=0;i<G.n;i++){if(G.nSt[i]!==7)G.nSt[i]=0;G.nZ[i]=0}G.dN=[0,G.n];G.dZ=[0,G.n];G.treeN=0;G.treeUp=0;
- if(path){freeRL(path.rl);path=null}alts.forEach(function(a){freeRL(a.rl)});alts=[];freeRL(selRL);selRL=null;selNode=-1;killGhosts();stopCar();$('#info').style.display='none';renderAlts()}
+ pathAnim=null;if(path){freeRL(path.rl);path=null}alts.forEach(function(a){freeRL(a.rl)});alts=[];freeRL(selRL);selRL=null;selNode=-1;killGhosts();stopCar();$('#info').style.display='none';renderAlts()}
 function resetSearch(){S=null;run.on=false;run.paused=false;clearSearchVis();updUI();renderQueue();$('#narr').innerHTML='<span class="muted">Suche zurückgesetzt. Starte sie neu, um die Änderung zu sehen.</span>';dirty=true}
 function startSearch(paused){if(!G)return;finishReveal();clearSearchVis();S=newSearch(alg,W);markN(G.s,1);run.on=true;run.paused=!!paused;run.acc=0;run.lastUI=0;
  if(viewMode==='mtn')rebuildHeights();updUI();renderQueue();dirty=true}
@@ -797,7 +800,7 @@ function applyStep(ev,show){if(!ev){onDone();return}
  if(show)spawnGhosts(ev);
  if(S.done)onDone()}
 function onDone(){run.on=false;
- if(S.found){path=pathOf(S);buildPathBuf();computeAlts();renderAlts();
+ if(S.found){path=pathOf(S);buildPathBuf();killGhosts();pathAnim={t0:performance.now()+120,dur:clamp((path.poly.length-1)*22,1300,2800)};computeAlts();renderAlts();
   var txt='Ziel erreicht! '+algName()+' hat <b>'+S.exp+'</b> von '+G.n+' Knoten abgearbeitet.';toast('Ziel erreicht: '+fCost(path.cost));narrateDone()}
  else{$('#narr').innerHTML='<b>Kein Weg gefunden.</b> Start und Ziel sind in diesem Straßennetz nicht verbunden (z. B. wegen Einbahnstraßen oder Sperrungen).';toast('Kein Weg gefunden')}
  updUI();updLive();dirty=true}
@@ -846,18 +849,23 @@ function render(){
  if(blds&&viewMode!=='2d'&&blds.n){gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.useProgram(BLD_P.p);resetAttrs();arr(BLD_P.a.a_pos,blds.buf,3,16,0);arr(BLD_P.a.a_shade,blds.buf,1,16,12);
   gl.uniformMatrix4fv(BLD_P.u.u_mvp,false,new Float32Array(view.mvp));var bc=DARK?[0.34,0.37,0.43]:[0.87,0.86,0.84];gl.uniform3f(BLD_P.u.u_col,bc[0],bc[1],bc[2]);gl.drawArrays(gl.TRIANGLES,0,blds.n);gl.disable(gl.DEPTH_TEST)}
  if(G){var zs=mtn?zScale():0;
-  lineUniforms(0,1,mtn?0.35:0.75);drawLineBuf(G.edgeBuf,G.vcount,mtn?null:G.eStBuf,mtn?0:0,G.eJamBuf);
+  var now0=performance.now(),hl=path?clamp((now0-(pathAnim?pathAnim.t0:-1e9))/450,0,1):0,dimA=1-0.62*hl,pk=pathK(now0),altF=path?(pathAnim?clamp((now0-pathAnim.t0-pathAnim.dur)/700,0,1):1):0;
+  if(pathAnim&&now0<pathAnim.t0+pathAnim.dur+3200)dirty=true;
+  lineUniforms(0,dimA,mtn?0.35:0.75);drawLineBuf(G.edgeBuf,G.vcount,mtn?null:G.eStBuf,mtn?0:0,G.eJamBuf);
   if(mtn&&G.treeN){lineUniforms(zs,1,1,0.85);drawLineBuf(G.treeBuf,G.treeN,null,1)}
   var now=performance.now();
   for(var gi=0;gi<ghosts.length;gi++){var gh=ghosts[gi],a=1-(now-gh.t0)/gh.dur;if(a<=0)continue;a=Math.min(1,a*2.2);lineUniforms(0,a,1);drawLineBuf(gh.rl.buf,gh.rl.n,null,gh.st)}
-  if(altOn&&path)alts.forEach(function(al,i){var aa=0.85;if(flashAlt===i){var k=(now-flashT)/1600;if(k<1){aa=0.5+0.5*Math.abs(Math.cos(k*PI*3));dirty=true}else flashAlt=-1}
-   lineUniforms(zs,aa,1,flashAlt===i?1.4:1);drawLineBuf(al.rl.buf,al.rl.n,null,al.st)});
-  if(path)drawRoute(path.rl,2,zs,true,1);
+  if(altOn&&path&&altF>0)alts.forEach(function(al,i){var aa=0.6*altF;if(flashAlt===i){var k=(now-flashT)/1600;if(k<1){aa=0.5+0.5*Math.abs(Math.cos(k*PI*3));dirty=true}else flashAlt=-1}
+   lineUniforms(zs,aa,1,flashAlt===i?1.4:0.75);drawLineBuf(al.rl.buf,al.rl.n,null,al.st)});
+  ptUniforms(zs,mtn?1:0,dimA);resetAttrs();arr(PT.a.a_pos,G.nPosBuf,2);arr(PT.a.a_z,G.nZBuf,1);arr(PT.a.a_state,G.nStBuf,1);gl.drawArrays(gl.POINTS,0,G.n);
+  if(path&&path.rl){var segN=path.rl.n/6,cntV=Math.floor(pk*segN)*6,tEnd=pathAnim?pathAnim.t0+pathAnim.dur:0,pulse=(pathAnim&&now0>tEnd&&now0<tEnd+3000)?0.5+0.5*Math.sin((now0-tEnd)/180):0;
+   if(cntV>0){lineUniforms(zs,0.2+0.25*pulse,1,2.7);drawLineBuf(path.rl.buf,cntV,null,2);
+    lineUniforms(zs,1,1);drawLineBuf(path.rl.buf,cntV,null,7);lineUniforms(zs,1,1,1.15);drawLineBuf(path.rl.buf,cntV,null,2);
+    if(pk>=1){ptUniforms(zs,mtn?1:0,1);drawJoins(path.rl,8)}}}
   if(selRL)drawRoute(selRL,6,zs,false,0.95);
-  ptUniforms(zs,mtn?1:0,1);resetAttrs();arr(PT.a.a_pos,G.nPosBuf,2);arr(PT.a.a_z,G.nZBuf,1);arr(PT.a.a_state,G.nStBuf,1);gl.drawArrays(gl.POINTS,0,G.n);
   var mk=[];function m(v,st){mk.push(G.x[v],G.y[v],G.nZ[v],st)}
-  if(S&&S.last&&!S.done)m(S.last.u,3);if(selNode>=0)m(selNode,6);m(G.s,4);m(G.t,5);
-  alts.forEach(function(al){if(altOn&&al.why&&al.why.v>=0&&al.why.kind!=='other')m(al.why.v,10)});
+  if(S&&S.last&&!S.done)m(S.last.u,3);if(path&&path.poly&&pk<1){var tp=path.poly[Math.min(path.poly.length-1,Math.floor(pk*(path.poly.length-1)))];mk.push(tp[0],tp[1],0,5)}if(selNode>=0)m(selNode,6);m(G.s,4);m(G.t,5);
+  alts.forEach(function(al){if(altOn&&altF>0.5&&al.why&&al.why.v>=0&&al.why.kind!=='other')m(al.why.v,10)});
   gl.bindBuffer(gl.ARRAY_BUFFER,mkBufS);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(mk),gl.DYNAMIC_DRAW);ptUniforms(zs,mtn?1:0,1);resetAttrs();
   arr(PT.a.a_pos,mkBufS,2,16,0);arr(PT.a.a_z,mkBufS,1,16,8);arr(PT.a.a_state,mkBufS,1,16,12);gl.drawArrays(gl.POINTS,0,mk.length/4)}
  placeOverlay()}
@@ -869,7 +877,7 @@ var labelEls=[];
 function renderLabels(){var box=$('#labels'),want=[],now=performance.now();
  ghosts=ghosts.filter(function(g){if(now-g.t0>g.dur){freeRL(g.rl);return false}return true});
  ghosts.forEach(function(g){want.push({v:g.v,txt:g.txt,c:g.c,a:clamp((1-(now-g.t0)/g.dur)*2,0,1)})});
- if(altOn&&path)alts.forEach(function(al){if(al.why&&al.why.kind!=='other'&&al.why.kind!=='shorter')want.push({v:al.why.v,txt:al.cname+': hier aussortiert',c:al.color,a:1})});
+ var aF=path?(pathAnim?clamp((now-pathAnim.t0-pathAnim.dur)/700,0,1):1):0;if(altOn&&path&&aF>0)alts.forEach(function(al){if(al.why&&al.why.kind!=='other'&&al.why.kind!=='shorter')want.push({v:al.why.v,txt:al.cname+': hier aussortiert',c:al.color,a:aF})});
  while(labelEls.length<want.length){var d=document.createElement('div');d.className='lbl';box.appendChild(d);labelEls.push(d)}
  var zs=viewMode==='mtn'?zScale():0;
  for(var i=0;i<labelEls.length;i++){var el=labelEls[i],w=want[i];if(!w){el.style.display='none';continue}
