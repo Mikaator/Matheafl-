@@ -216,14 +216,36 @@ body:not(.lobby) #lobbyUI{display:none}
 .avc.done svg{box-shadow:0 0 0 3px var(--ok);border-radius:50%}
 .avc .tick{position:absolute;top:-4px;right:6px;background:var(--ok);color:#fff;border-radius:50%;width:18px;height:18px;font-size:11px;display:flex;align-items:center;justify-content:center}
 @media (max-width:819px){.lobbyscreen{flex-direction:column;gap:10px}.ls-qr{width:55%}.ls-r h3{font-size:20px!important}}
+
+.dd{position:relative}
+.ddm{position:absolute;left:0;top:calc(100% + 6px);width:min(290px,calc(100vw - 32px));background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--sh);padding:6px;display:none;z-index:20;text-align:left}
+.ddm.on{display:block;animation:pop .18s ease-out}
+.ddi{display:block;width:100%;text-align:left;border:0;background:none;padding:10px 11px;border-radius:10px;cursor:pointer;color:var(--fg)}
+.ddi:hover{background:var(--bg)}
+.ddi b{display:block;font-size:14.5px;color:var(--acc)}
+.ddi small,.ddjoin small{display:block;color:var(--mut);font-size:12.5px;margin-top:2px;font-weight:400}
+.ddi.dis b{color:var(--mut)}
+.ddsep{height:1px;background:var(--line);margin:4px 6px}
+.ddjoin{padding:8px 11px 10px}
+.ddjoin small{margin:0 0 6px}
+body.lobby #lbMenuWrap{display:none}
+.hd{align-items:center}
+#lbMenuBtn{color:var(--acc);border-color:var(--acc);font-weight:600}
 </style>
 </head>
 <body>
 <div id="app">
   <aside id="panel">
-    <header class="hd" style="justify-content:flex-end">
-      <button class="v1" id="qrBtn" style="background:none;cursor:pointer">QR-Code</button>
-      <a class="v1" href="/Altenberg/">Alte Version</a>
+    <header class="hd" style="justify-content:space-between">
+      <div class="dd" id="lbMenuWrap"><button class="v1" id="lbMenuBtn" style="background:none;cursor:pointer" aria-expanded="false">Lobby ▾</button>
+        <div class="ddm" id="lbMenu">
+          <button id="ddCreate" class="ddi"><b>Zusammen ausprobieren</b><small>Lobby für die aktuelle Strecke erstellen – alle zeichnen per Handy, dann tritt der Algorithmus an</small></button>
+          <div class="ddsep"></div>
+          <div class="ddjoin"><small>Einer Lobby beitreten</small><div class="row" style="gap:6px;flex-wrap:nowrap"><input id="ddCode" class="inp" placeholder="Code" maxlength="8" autocapitalize="characters" style="font-size:15px;padding:8px 10px;letter-spacing:.1em;text-transform:uppercase"><button id="ddJoin" class="btn small">Beitreten</button></div></div>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px"><button class="v1" id="qrBtn" style="background:none;cursor:pointer">QR-Code</button>
+      <a class="v1" href="/Altenberg/">Alte Version</a></div>
     </header>
     <div id="lobbyUI"></div>
     <div id="mainUI">
@@ -242,7 +264,6 @@ body:not(.lobby) #lobbyUI{display:none}
       <div class="chips" id="presets"><span>Beispiele:</span>
         <button data-pre="ber">Berlin</button><button data-pre="muc">München</button><button data-pre="stu">Stuttgart</button><button data-pre="hd">Heidelberg</button>
       </div>
-      <button id="coopBtn" class="btn coop" style="display:none">Zusammen ausprobieren<small>Alle zeichnen per Handy ihren Weg – dann tritt der Algorithmus an</small></button>
     </div>
 
     <div class="tabs" id="tabs">
@@ -1183,7 +1204,7 @@ function updUI(){var ph=phase(),main=$('#ctaMain'),stp=$('#ctaStep'),txt='';
   else{txt='Kein Weg gefunden.';main.textContent='▶ Nochmal suchen'}}
  if(G&&G.mode!==mode&&!busy){txt='Du hast „'+(mode==='car'?'Auto':'Zu Fuß')+'“ gewählt. Dafür braucht es ein anderes Straßennetz (z. B. Fußwege oder Einbahnstraßen).';main.textContent='Straßennetz neu laden';main.disabled=false;stp.style.display='none'}
  if(!carAnim||ph!==3)$('#ctaText').innerHTML=txt;
- $('#critWrap').style.display=mode==='car'?'':'none';renderFormula();$('#coopBtn').style.display=(G&&!busy&&G.mode===mode)?'':'none';
+ $('#critWrap').style.display=mode==='car'?'':'none';renderFormula();
  }
 function mtnHint(){if(!S)return 'Starte die Suche: Jeder besuchte Knoten wird nach oben gehoben.';
  return hMode==='g'?(alg==='dijkstra'?'Dijkstra: ein gleichmäßiger Kegel um den Start.':'Höhe = bisheriger Weg. A* baut nur einen schmalen Grat Richtung Ziel.'):hMode==='h'?'Höhe = Luftlinie zum Ziel. Ganz unten liegt das Ziel.':'Höhe = f. A* arbeitet von unten nach oben ab, bis zur Decke = Länge des besten Weges.'}
@@ -1315,13 +1336,19 @@ function lobbyLoadRoute(route){if(!route)return;pts=[{lat:route.s.lat,lon:route.
    flyTo(fitLocal(Math.min(G.x[G.s],G.x[G.t]),Math.min(G.y[G.s],G.y[G.t]),Math.max(G.x[G.s],G.x[G.t]),Math.max(G.y[G.s],G.y[G.t]),-0.35),900);lobbyOnGraph();return}}
  if(G){freeGraph();G=null}loadGraph()}
 function hostStart(){if(!G||pts.length<2){toast('Wähle zuerst Start und Ziel und lade das Straßennetz.');return}
- var btn=$('#coopBtn');btn.disabled=true;
+ var btn=$('#ddCreate');btn.disabled=true;
  fetch('/api/lobby',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({route:{s:pts[0],t:pts[1],mode:G.mode}})})
  .then(function(r){if(!r.ok)throw new Error(r.status);return r.json()})
  .then(function(d){lsSet('lbHost:'+d.code,d.hostToken);setParam('host',d.code);enterLobby({role:'host',code:d.code,token:d.hostToken})})
  .catch(function(){toast('Die Lobby konnte nicht erstellt werden. Ist die neue Version mit Server schon veröffentlicht?')})
  .then(function(){btn.disabled=false})}
-$('#coopBtn').onclick=hostStart;
+function ddClose(){$('#lbMenu').classList.remove('on');$('#lbMenuBtn').setAttribute('aria-expanded','false')}
+$('#lbMenuBtn').onclick=function(e){e.stopPropagation();var on=!$('#lbMenu').classList.contains('on');$('#lbMenu').classList.toggle('on',on);this.setAttribute('aria-expanded',on?'true':'false');
+ $('#ddCreate').classList.toggle('dis',!(G&&!busy))};
+document.addEventListener('click',function(e){if(!$('#lbMenuWrap').contains(e.target))ddClose()});
+$('#ddCreate').onclick=function(){if(!G||busy){ddClose();toast('Wähle zuerst Start und Ziel und lade das Straßennetz – dann kannst du die Lobby erstellen.');return}ddClose();hostStart()};
+function ddJoin(){var c=$('#ddCode').value.toUpperCase().replace(/[^A-Z0-9]/g,'');if(c.length<4){toast('Bitte den Lobby-Code eingeben.');return}location.href=siteURL()+'?lobby='+c}
+$('#ddJoin').onclick=ddJoin;$('#ddCode').addEventListener('keydown',function(e){if(e.key==='Enter')ddJoin()});
 function enterLobby(o){LB={role:o.role,code:o.code,token:o.token||null,id:o.id||null,name:o.name||'',av:o.av||null,st:null,closed:false,retry:0,beat:-1,phase:null,off:0};
  document.body.classList.add('lobby');document.body.classList.toggle('lb-player',o.role==='player');document.body.classList.toggle('lb-host',o.role==='host');
  altOn=false;ghostOn=false;killGhosts();run.on=false;S=null;clearSearchVis();tool=o.role==='player'?'draw':'pts';
