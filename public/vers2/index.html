@@ -3,227 +3,1050 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>A*-Algorithmus auf OpenStreetMap</title>
-<meta name="claude:search" content="Interaktive Karte, auf der man Start und Ziel anklickt. Das Straßennetz wird in Knoten und Kanten umgewandelt und der A*-Algorithmus (oder Dijkstra) Schritt für Schritt animiert. Ähnlich wie ein Routenplaner-Lernspiel; ohne OpenStreetMap-Zugriff nutzt sie ein Demo-Netz.">
+<meta name="theme-color" content="#2563eb">
+<title>Wie findet ein Navi den kürzesten Weg? – A* auf OpenStreetMap</title>
 <style>
-  html{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-  :root[data-theme=dark]{--bg:#1c1c1e;--fg:#f2f2f2;--card:#2c2c2e}
-  .leaflet-pane,.leaflet-tile,.leaflet-tile-container,.leaflet-pane>svg,.leaflet-pane>canvas,.leaflet-layer{position:absolute;left:0;top:0}
-  .leaflet-container{overflow:hidden;touch-action:none;background:#d9dde3;position:relative}
-  .leaflet-tile{user-select:none;visibility:hidden}.leaflet-tile-loaded{visibility:inherit}
-  .leaflet-container img.leaflet-tile{max-width:none!important}
-  .leaflet-container .leaflet-overlay-pane svg{max-width:none!important}
-  .leaflet-zoom-animated{transform-origin:0 0}
-  .leaflet-zoom-anim .leaflet-zoom-animated{transition:transform .25s cubic-bezier(0,0,.25,1)}
-  .leaflet-zoom-anim .leaflet-tile,.leaflet-pan-anim .leaflet-tile{transition:none}
-  .leaflet-tile-pane{z-index:200}.leaflet-overlay-pane{z-index:400}.leaflet-tooltip-pane{z-index:650}
-  .leaflet-tooltip{position:absolute;padding:2px 7px;background:#fff;color:#222;border-radius:4px;white-space:nowrap;font-weight:600;pointer-events:none}
-  :root{--bg:#fff;--fg:#1c1c1e;--card:#f3f4f6;--acc:#2563eb}
-  @media(prefers-color-scheme:dark){:root{--bg:#1c1c1e;--fg:#f2f2f2;--card:#2c2c2e}}
-  *{box-sizing:border-box}
-  html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px/1.4 system-ui,sans-serif}
-  body{display:flex;flex-direction:column}
-  #panel{padding:8px;background:var(--card);display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-  button,select{font:inherit;padding:6px 10px;border-radius:8px;border:1px solid #9994;background:var(--bg);color:var(--fg)}
-  button.main{background:var(--acc);color:#fff;border:0}
-  button:disabled{opacity:.4}
-  label{display:flex;gap:4px;align-items:center}
-  #status{width:100%;font-size:13px}
-  #map{flex:1;min-height:300px}
-  .legend{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;width:100%}
-  .legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:3px}
+:root{--bg:#f4f5f8;--fg:#111827;--mut:#6b7280;--card:#ffffff;--line:#e3e6ec;--acc:#2563eb;--accfg:#fff;--g:#f59e0b;--h:#3b82f6;--ok:#16a34a;--bad:#dc2626;--jam:#a21caf;--sh:0 6px 24px rgba(15,23,42,.14)}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1015;--fg:#e8eaee;--mut:#9aa3b2;--card:#171a21;--line:#2a2f3b;--acc:#3b82f6;--sh:0 6px 24px rgba(0,0,0,.55)}}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+body{overflow:hidden}
+button,select,input{font:inherit;color:inherit}
+#app{position:fixed;top:0;left:0;right:0;bottom:0;display:flex}
+#panel{width:410px;max-width:100%;height:100%;overflow-y:auto;-webkit-overflow-scrolling:touch;background:var(--card);border-right:1px solid var(--line);padding:14px 14px calc(28px + env(safe-area-inset-bottom,0px));z-index:5}
+#mapwrap{position:relative;flex:1;min-width:0;height:100%;overflow:hidden}
+#gl{position:absolute;top:0;left:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none}
+#gl.tool-jam{cursor:crosshair}#gl.tool-info{cursor:help}
+#overlay{position:absolute;top:0;left:0;right:0;bottom:0;pointer-events:none;overflow:hidden}
+@media (max-width:819px){
+  #app{flex-direction:column}
+  #mapwrap{flex:none;height:50%;order:0}
+  #panel{width:100%;flex:1;height:auto;border-right:0;border-top:1px solid var(--line);order:1;padding-top:10px}
+  body.mapbig #mapwrap{height:calc(100% - 190px)}
+  .hd h1{font-size:17px}
+  .hd .sub{display:none}
+}
+h1{font-size:19px;line-height:1.2;margin:0}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);margin:16px 0 6px}
+h3{font-size:15px;margin:0 0 4px}
+p{margin:6px 0}
+.hd{display:flex;align-items:flex-start;gap:10px}
+.hd>div{flex:1}
+.sub{color:var(--mut);margin:2px 0 0;font-size:13px}
+.v1{font-size:12px;color:var(--mut);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:3px 9px;white-space:nowrap}
+.phases{display:flex;list-style:none;padding:0;margin:12px 0 0;gap:4px}
+.phases li{flex:1;font-size:11.5px;color:var(--mut);text-align:center;padding-top:7px;border-top:3px solid var(--line);transition:.3s}
+.phases li.done{border-color:var(--ok);color:var(--fg)}
+.phases li.on{border-color:var(--acc);color:var(--fg);font-weight:600}
+.card{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px;margin:10px 0}
+.cta p{margin:0 0 10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:9px 13px;cursor:pointer;font-weight:500;transition:transform .08s}
+.btn:active{transform:scale(.97)}
+.btn.primary{background:var(--acc);border-color:transparent;color:var(--accfg);font-weight:600;flex:1;min-width:150px}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.small{padding:5px 10px;font-size:13px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px;font-size:13px;color:var(--mut)}
+.chips button{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:4px 11px;cursor:pointer;font-size:13px}
+.seg{display:flex;background:var(--bg);border:1px solid var(--line);border-radius:11px;padding:3px;gap:2px}
+.seg button{flex:1;border:0;background:transparent;padding:7px 6px;border-radius:8px;cursor:pointer;white-space:nowrap;font-size:13.5px}
+.seg button.on{background:var(--card);box-shadow:0 1px 4px rgba(0,0,0,.16);font-weight:600}
+.tabs{display:flex;border-bottom:1px solid var(--line);margin:14px -14px 0;padding:0 14px;position:sticky;top:-14px;background:var(--card);z-index:3}
+.tabs button{flex:1;border:0;background:none;padding:11px 4px 9px;cursor:pointer;color:var(--mut);border-bottom:2px solid transparent;font-weight:500}
+.tabs button.on{color:var(--fg);border-color:var(--acc);font-weight:600}
+.tab{display:none}.tab.on{display:block}
+label.sl{display:flex;align-items:center;gap:8px;margin:8px 0;font-size:13px}
+label.sl input[type=range]{flex:1}
+label.ck{display:flex;align-items:flex-start;gap:8px;margin:10px 0;font-size:13.5px;cursor:pointer}
+label.ck input{margin-top:3px}
+.formula{font-size:17px;text-align:center;padding:10px 6px;margin:8px 0;background:var(--card);border:1px solid var(--line);border-radius:10px}
+.formula small{display:block;font-size:12px;color:var(--mut);margin-top:4px}
+math{font-size:1.05em}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:7px 8px}
+.stat b{display:block;font-size:17px;font-variant-numeric:tabular-nums}
+.stat span{font-size:11.5px;color:var(--mut)}
+#narr{font-size:13.5px;min-height:44px}
+#narr ul{margin:6px 0 0;padding-left:18px}
+#narr li{margin:2px 0}
+.tag{display:inline-block;border-radius:6px;padding:0 6px;font-size:12px;font-weight:600}
+.t-new{background:#dbeafe;color:#1e40af}.t-better{background:#dcfce7;color:#166534}.t-worse{background:#fee2e2;color:#991b1b}.t-done{background:#f3f4f6;color:#4b5563}
+@media (prefers-color-scheme:dark){.t-new{background:#1e3a8a;color:#dbeafe}.t-better{background:#14532d;color:#dcfce7}.t-worse{background:#7f1d1d;color:#fee2e2}.t-done{background:#374151;color:#e5e7eb}}
+.q{display:grid;grid-template-columns:52px 1fr 70px;gap:6px;align-items:center;font-size:12.5px;margin:4px 0;font-variant-numeric:tabular-nums}
+.q .bar{height:14px;border-radius:4px;background:var(--line);display:flex;overflow:hidden}
+.q .bar i{display:block;height:100%}
+.q.first{font-weight:700}
+.q .id{color:var(--mut)}
+.legend{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;font-size:12.5px;margin-top:6px}
+.legend span{display:flex;align-items:center;gap:6px}
+.sw{display:inline-block;width:18px;height:5px;border-radius:3px;flex:none}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none}
+.muted{color:var(--mut);font-size:13px}
+.learn .card h3{display:flex;gap:8px;align-items:center}
+.learn .num{display:inline-flex;width:22px;height:22px;border-radius:50%;background:var(--acc);color:#fff;font-size:12px;align-items:center;justify-content:center;flex:none}
+.learn svg{width:100%;height:auto;display:block;margin-top:6px}
+table.cmp{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+table.cmp td,table.cmp th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+table.cmp th{font-size:12px;color:var(--mut);font-weight:600}
+.cbar{height:8px;border-radius:4px;background:var(--acc);margin-top:3px}
+.badge{font-size:11px;padding:1px 6px;border-radius:6px;font-weight:600}
+.b-ok{background:#dcfce7;color:#166534}.b-no{background:#fee2e2;color:#991b1b}
+.alt{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--line);cursor:pointer}
+.alt:first-of-type{border-top:0}
+.alt .sw{width:22px;height:8px;margin-top:6px}
+.alt b{font-variant-numeric:tabular-nums}
+.alt.dim{opacity:.45}
+/* map UI */
+.fl{position:absolute;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--sh);pointer-events:auto}
+#viewseg{top:calc(10px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);padding:3px;display:flex}
+#viewseg button{border:0;background:none;padding:7px 12px;border-radius:9px;cursor:pointer;font-weight:500;white-space:nowrap}
+#viewseg button.on{background:var(--acc);color:#fff}
+#mapbtns{right:10px;top:calc(62px + env(safe-area-inset-top,0px));display:flex;flex-direction:column;padding:3px}
+#mapbtns button{width:38px;height:38px;border:0;background:none;cursor:pointer;font-size:18px;border-radius:9px;display:flex;align-items:center;justify-content:center}
+#mapbtns button.on{background:var(--acc);color:#fff}
+#mapbtns hr{border:0;border-top:1px solid var(--line);margin:2px 4px}
+#compass svg{transition:transform .1s}
+#mtnCard{left:10px;bottom:28px;padding:10px 12px;width:250px;display:none;font-size:13px}
+#mtnCard .seg button{padding:5px 4px;font-size:13px}
+#mtnCard p{margin:6px 0 0;color:var(--mut);font-size:12.5px}
+#toast{position:absolute;left:50%;top:calc(60px + env(safe-area-inset-top,0px));transform:translateX(-50%);background:rgba(17,24,39,.92);color:#fff;padding:8px 14px;border-radius:10px;font-size:13.5px;max-width:86%;text-align:center;opacity:0;transition:opacity .25s;pointer-events:none;z-index:4}
+#toast.on{opacity:1}
+#attrib{position:absolute;right:4px;bottom:2px;font-size:10.5px;color:#374151;background:rgba(255,255,255,.75);padding:1px 6px;border-radius:4px;pointer-events:none}
+@media (prefers-color-scheme:dark){#attrib{color:#d1d5db;background:rgba(0,0,0,.55)}}
+#loading{position:absolute;top:0;left:0;right:0;bottom:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.18);z-index:3;pointer-events:none}
+#loading div{background:var(--card);padding:14px 18px;border-radius:12px;box-shadow:var(--sh);display:flex;gap:10px;align-items:center}
+.spin{width:18px;height:18px;border:3px solid var(--line);border-top-color:var(--acc);border-radius:50%;animation:sp 0.8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.pin{position:absolute;left:0;top:0;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;will-change:transform}
+.pin b{background:var(--c);color:#fff;font-size:12px;padding:2px 8px;border-radius:7px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.25)}
+.pin i{width:2px;height:10px;background:var(--c)}
+.lbl{position:absolute;left:0;top:0;transform:translate(-50%,-130%);background:var(--card);border:2px solid var(--c);color:var(--fg);font-size:12px;font-weight:600;padding:2px 7px;border-radius:7px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.2);transition:opacity .3s}
+#car{position:absolute;left:0;top:0;width:30px;height:30px;margin:-15px 0 0 -15px;display:none}
+.mob{display:none}
+@media (max-width:819px){.mob{display:flex}}
+@media (max-width:819px){#mtnCard{width:196px;padding:8px 10px;bottom:24px;left:8px}#mtnCard p{display:none}#mtnCard .ck{display:none}#mapbtns{right:8px}#mapbtns button{width:34px;height:34px;font-size:16px}#viewseg button{padding:6px 10px}.lbl{font-size:11px;padding:1px 6px}}
 </style>
 </head>
 <body>
-<div id="panel">
-  <button id="bGraph" class="main" disabled>1. Graph laden</button>
-  <button id="bRun" class="main" disabled>2. A* starten</button>
-  <button id="bPause" disabled>Pause</button>
-  <button id="bReset">Zurücksetzen</button>
-  <button onclick="map.zoomIn()">+</button><button onclick="map.zoomOut()">−</button>
-  <select id="mode"><option value="car">Auto</option><option value="foot">Fußgänger</option></select>
-  <select id="algo"><option value="astar">A* (Luftlinie)</option><option value="dijkstra">Dijkstra (h = 0)</option></select>
-  <label>Tempo <input id="speed" type="range" min="1" max="100" value="8"></label>
-  <select id="tool"><option value="off">Stau-Werkzeug: aus</option><option value="paint">Stau malen</option><option value="erase">Stau löschen</option></select>
-  <select id="factor"><option value="3">Stau ×3</option><option value="10" selected>Stau ×10</option><option value="1000">Sperrung</option></select>
-  <label>Radius <input id="rad" type="range" min="40" max="400" value="150"></label>
-  <button id="bJam">Alle Staus weg</button>
-  <div id="status">Klicke auf die Karte: erst den <b>Startpunkt</b>, dann den <b>Endpunkt</b>.</div>
-  <div class="legend">
-    <span><i style="background:#9ca3af"></i>Knoten/Kanten</span>
-    <span><i style="background:#3b82f6"></i>Offene Liste (Rand)</span>
-    <span><i style="background:#f59e0b"></i>Abgearbeitet</span>
-    <span><i style="background:#dc2626"></i>Kürzester Weg</span>
-    <span><i style="background:#a21caf"></i>Stau (höheres Kantengewicht)</span>
-    <span>Karte © OpenStreetMap-Mitwirkende</span>
+<div id="app">
+  <aside id="panel">
+    <header class="hd">
+      <div>
+        <h1>Wie findet ein Navi den kürzesten Weg?</h1>
+        <p class="sub">Der A*-Algorithmus live auf echten Straßen aus OpenStreetMap</p>
+      </div>
+      <a class="v1" href="/">Version 1</a>
+    </header>
+    <ol class="phases" id="phases">
+      <li>Start &amp; Ziel</li><li>Graph</li><li>Suche</li><li>Ergebnis</li>
+    </ol>
+
+    <div class="card cta">
+      <p id="ctaText"></p>
+      <div class="row">
+        <button id="ctaMain" class="btn primary"></button>
+        <button id="ctaStep" class="btn">Schritt ⏭</button>
+        <button id="ctaReset" class="btn">Neu</button>
+      </div>
+      <label class="sl" id="speedRow"><span>Tempo</span><input id="speed" type="range" min="0" max="100" value="42"><span id="speedVal" class="muted" style="width:62px;text-align:right"></span></label>
+      <div class="chips" id="presets"><span>Beispiele:</span>
+        <button data-pre="ber">Berlin</button><button data-pre="muc">München</button><button data-pre="stu">Stuttgart</button><button data-pre="hd">Heidelberg</button>
+      </div>
+    </div>
+
+    <div class="tabs" id="tabs">
+      <button data-tab="ctrl" class="on">Live</button>
+      <button data-tab="learn">Verstehen</button>
+      <button data-tab="cmp">Vergleich</button>
+    </div>
+
+    <!-- LIVE -->
+    <div class="tab on" id="tab-ctrl">
+      <h2>Algorithmus</h2>
+      <div class="seg" id="algSeg"><button data-v="dijkstra">Dijkstra</button><button data-v="astar" class="on">A*</button><button data-v="greedy">Greedy</button></div>
+      <label class="sl" id="wRow"><span>Gewicht w</span><input id="wSl" type="range" min="1" max="3" step="0.1" value="1"><b id="wVal" style="width:28px">1,0</b></label>
+      <div class="formula" id="formula"></div>
+
+      <label class="ck"><input type="checkbox" id="ghostCk" checked><span><b>Konkurrenz-Wege zeigen</b><br><span class="muted">Blendet bei jedem Vergleich kurz den anderen Weg ein und zeigt, warum er verworfen oder ersetzt wird (bei hohem Tempo nur ein Teil).</span></span></label>
+
+      <h2>Was passiert gerade?</h2>
+      <div class="stats">
+        <div class="stat"><b id="stExp">–</b><span>abgearbeitet</span></div>
+        <div class="stat"><b id="stOpen">–</b><span>in der Warteschlange</span></div>
+        <div class="stat"><b id="stShare">–</b><span>des Graphen besucht</span></div>
+      </div>
+      <div class="card" id="narr"><span class="muted">Hier erscheint jeder einzelne Schritt der Suche. Tipp: Mit „Schritt ⏭“ gehst du in Zeitlupe durch.</span></div>
+
+      <h2>Warteschlange (nächste Kandidaten)</h2>
+      <div id="queue" class="muted">Noch leer.</div>
+      <div class="legend" style="grid-template-columns:auto auto auto;justify-content:start;margin-top:6px">
+        <span><i class="sw" style="background:var(--g)"></i>g = schon gefahren</span>
+        <span><i class="sw" style="background:var(--h)"></i>h = Schätzung Rest</span>
+      </div>
+
+      <div id="altBox" style="display:none">
+        <h2>Warum nicht diese Wege?</h2>
+        <label class="ck" style="margin:4px 0"><input type="checkbox" id="altCk" checked><span>Alternativen auf der Karte zeigen</span></label>
+        <div id="altList" class="card" style="padding:4px 12px"></div>
+      </div>
+
+      <h2>Unterwegs als</h2>
+      <div class="seg" id="modeSeg"><button data-v="car" class="on">🚗 Auto</button><button data-v="foot">🚶 Zu Fuß</button></div>
+      <div id="critWrap"><h2>Optimieren nach</h2>
+      <div class="seg" id="critSeg"><button data-v="dist" class="on">Kürzeste Strecke</button><button data-v="time">Kürzeste Zeit</button></div></div>
+
+      <h2>Werkzeug für Tipps auf die Karte</h2>
+      <div class="seg" id="toolSeg"><button data-v="pts" class="on">📍 Start/Ziel</button><button data-v="jam">🚧 Stau</button><button data-v="info">🔍 Knoten</button></div>
+      <div id="jamOpts" style="display:none">
+        <div class="row" style="margin-top:8px">
+          <select id="jamF" class="btn small"><option value="3">Stau ×3</option><option value="10" selected>Stau ×10</option><option value="1000">Sperrung</option><option value="1">Radierer</option></select>
+          <button id="jamClear" class="btn small">Alle Staus weg</button>
+        </div>
+        <label class="sl"><span>Pinsel</span><input id="jamR" type="range" min="30" max="400" value="120"><span id="jamRVal" class="muted" style="width:50px">120 m</span></label>
+        <p class="muted">Tippe oder wische über Straßen. Ein Stau macht die Kante teurer (Kosten × Faktor). Dann die Suche neu starten.</p>
+      </div>
+      <div id="info" class="card" style="display:none"></div>
+
+      <h2>Legende</h2>
+      <div class="legend">
+        <span><i class="sw" style="background:#9aa1ab"></i>Straße = Kante</span>
+        <span><i class="dot" style="background:#6b7280"></i>Kreuzung = Knoten</span>
+        <span><i class="dot" style="background:#3b82f6"></i>in Warteschlange</span>
+        <span><i class="sw" style="background:#f59e0b"></i>abgearbeitet (Suchbaum)</span>
+        <span><i class="sw" style="background:#7dd3fc"></i>Kante geprüft</span>
+        <span><i class="sw" style="background:#dc2626"></i>kürzester Weg</span>
+        <span><i class="sw" style="background:#fb7185"></i>verworfener Weg</span>
+        <span><i class="sw" style="background:#a21caf"></i>Stau / Sperrung</span>
+      </div>
+    </div>
+
+    <!-- VERSTEHEN -->
+    <div class="tab learn" id="tab-learn">
+      <div class="card"><h3><span class="num">1</span>Aus dem Stadtplan wird ein Graph</h3>
+        <p>Jede <b>Kreuzung</b> wird ein <b>Knoten</b>, jeder <b>Straßenabschnitt</b> zwischen zwei Kreuzungen eine <b>Kante</b>. Jede Kante bekommt ein <b>Gewicht</b>, also ihre Kosten: die Länge in Metern oder die Fahrzeit.</p>
+        <p class="muted">Einbahnstraßen werden beim Auto zu gerichteten Kanten. Man darf sie nur in eine Richtung benutzen.</p>
+        <svg viewBox="0 0 320 110" aria-hidden="true">
+          <g stroke="#9aa1ab" stroke-width="3" fill="none"><path d="M20 80 L90 30 L170 40 L250 25 L300 70"/><path d="M90 30 L120 95 L210 90 L250 25"/><path d="M170 40 L210 90"/></g>
+          <g fill="#6b7280"><circle cx="20" cy="80" r="6"/><circle cx="90" cy="30" r="6"/><circle cx="170" cy="40" r="6"/><circle cx="250" cy="25" r="6"/><circle cx="300" cy="70" r="6"/><circle cx="120" cy="95" r="6"/><circle cx="210" cy="90" r="6"/></g>
+          <g font-size="11" fill="currentColor"><text x="42" y="45">450 m</text><text x="118" y="28">300 m</text><text x="200" y="26">280 m</text><text x="150" y="108">320 m</text></g>
+        </svg>
+      </div>
+      <div class="card"><h3><span class="num">2</span>Dijkstra: immer der nächstgelegene Knoten</h3>
+        <p>Dijkstra arbeitet immer den Knoten mit dem kleinsten bisherigen Weg <math><mi>g</mi><mo>(</mo><mi>n</mi><mo>)</mo></math> ab. Die Suche breitet sich deshalb <b>kreisförmig</b> um den Start aus, egal wo das Ziel liegt. Sie findet garantiert den kürzesten Weg, prüft dabei aber sehr viele unnötige Knoten.</p>
+      </div>
+      <div class="card"><h3><span class="num">3</span>A*: Dijkstra mit Orientierungssinn</h3>
+        <p>A* addiert eine <b>Schätzung</b> <math><mi>h</mi><mo>(</mo><mi>n</mi><mo>)</mo></math> für den Rest des Weges, hier die Luftlinie bis zum Ziel:</p>
+        <div class="formula"><math display="block"><mi>f</mi><mo>(</mo><mi>n</mi><mo>)</mo><mo>=</mo><munder><munder><mrow><mi>g</mi><mo>(</mo><mi>n</mi><mo>)</mo></mrow><mo>⏟</mo></munder><mtext>schon gefahren</mtext></munder><mo>+</mo><munder><munder><mrow><mi>h</mi><mo>(</mo><mi>n</mi><mo>)</mo></mrow><mo>⏟</mo></munder><mtext>Luftlinie zum Ziel</mtext></munder></math></div>
+        <p>Abgearbeitet wird immer der Knoten mit dem kleinsten <math><mi>f</mi></math>. Knoten, die vom Ziel wegführen, bekommen ein großes <math><mi>h</mi></math> und kommen nach hinten. Aus dem Kreis wird eine schmale <b>Ellipse</b> Richtung Ziel.</p>
+        <svg viewBox="0 0 320 120" aria-hidden="true">
+          <circle cx="90" cy="60" r="52" fill="#f59e0b" fill-opacity=".18" stroke="#f59e0b" stroke-dasharray="4 3"/>
+          <ellipse cx="150" cy="60" rx="98" ry="30" fill="#3b82f6" fill-opacity=".18" stroke="#3b82f6"/>
+          <circle cx="60" cy="60" r="7" fill="#16a34a"/><circle cx="240" cy="60" r="7" fill="#dc2626"/>
+          <text x="16" y="114" font-size="11" fill="#d97706">Dijkstra (bis hier erst halb so weit)</text><text x="180" y="22" font-size="11" fill="#2563eb">A*</text>
+        </svg>
+      </div>
+      <div class="card"><h3><span class="num">4</span>Warum bleibt A* trotzdem exakt?</h3>
+        <p>Die Luftlinie <b>überschätzt nie</b>, denn keine Straße ist kürzer als die Luftlinie. So eine Schätzung heißt <b>zulässig</b>:</p>
+        <div class="formula"><math display="block"><mi>h</mi><mo>(</mo><mi>n</mi><mo>)</mo><mo>≤</mo><msup><mi>h</mi><mo>*</mo></msup><mo>(</mo><mi>n</mi><mo>)</mo></math><small>h* = wahre Restlänge</small></div>
+        <p>Ein Umweg hat deshalb irgendwann ein <math><mi>f</mi></math>, das größer ist als die Länge des besten Weges. Ab da wird er nie mehr angefasst. Genau das zeigt „Warum nicht diese Wege?“ nach jeder Suche.</p>
+        <p>Bei <b>Fahrzeit</b> teilt man die Luftlinie durch die höchste erlaubte Geschwindigkeit, damit die Schätzung weiter zulässig bleibt:</p>
+        <div class="formula"><math display="block"><mi>h</mi><mo>(</mo><mi>n</mi><mo>)</mo><mo>=</mo><mfrac><mtext>Luftlinie(n, Ziel)</mtext><msub><mi>v</mi><mtext>max</mtext></msub></mfrac></math></div>
+      </div>
+      <div class="card"><h3><span class="num">5</span>Greedy und gewichtetes A*: schneller, aber riskant</h3>
+        <p>Mit Gewicht <math><mi>w</mi><mo>&gt;</mo><mn>1</mn></math> wird die Schätzung stärker gewichtet: <math><mi>f</mi><mo>=</mo><mi>g</mi><mo>+</mo><mi>w</mi><mo>·</mo><mi>h</mi></math>. Die Suche wird zielstrebiger, kann aber einen <b>Umweg</b> liefern. <b>Greedy</b> schaut nur noch auf <math><mi>h</mi></math> und ist meistens am schnellsten, aber oft nicht optimal. Probier es im Tab „Vergleich“ aus.</p>
+      </div>
+      <div class="card"><h3><span class="num">6</span>Stau = teurere Kante</h3>
+        <p>Ein Stau ändert nicht die Straße, sondern ihr <b>Gewicht</b>: <math><msup><mi>c</mi><mo>′</mo></msup><mo>=</mo><mi>c</mi><mo>·</mo><mtext>Faktor</mtext></math>. Eine Sperrung ist ein riesiger Faktor. Das Navi weicht aus, sobald der Umweg billiger ist als der Stau.</p>
+      </div>
+      <div class="card"><h3><span class="num">7</span>Das Kosten-Gebirge lesen</h3>
+        <p>In der Ansicht <b>Gebirge</b> wird jeder besuchte Knoten so hoch gehoben wie sein Wert:</p>
+        <p>• <b>Höhe = g</b>: Dijkstra baut einen gleichmäßigen <b>Kegel</b>, A* nur einen schmalen <b>Grat</b> Richtung Ziel.<br>
+        • <b>Höhe = f</b>: A* arbeitet Knoten mit wachsendem f ab. Alles Besuchte liegt deshalb unterhalb einer fast <b>ebenen Decke</b>, der Länge des besten Weges.</p>
+      </div>
+      <div class="card"><h3><span class="num">8</span>Und echte Navis?</h3>
+        <p>Google Maps &amp; Co. nutzen dieselbe Idee, aber mit Tricks für ganze Kontinente: vorberechnete Abkürzungen (Contraction Hierarchies), Suche von beiden Seiten gleichzeitig und Live-Verkehrsdaten als Kantengewichte.</p>
+      </div>
+    </div>
+
+    <!-- VERGLEICH -->
+    <div class="tab" id="tab-cmp">
+      <p>Alle Verfahren laufen auf <b>demselben Graphen</b> mit denselben Staus. Gemessen wird, wie viele Knoten jedes Verfahren abarbeiten muss und wie lang der gefundene Weg ist.</p>
+      <button id="cmpRun" class="btn primary" style="width:100%">Alle Verfahren vergleichen</button>
+      <div id="cmpOut" style="margin-top:12px"></div>
+    </div>
+  </aside>
+
+  <div id="mapwrap">
+    <canvas id="gl"></canvas>
+    <div id="overlay">
+      <div id="pinS" class="pin" style="--c:#16a34a;display:none"><b>Start</b><i></i></div>
+      <div id="pinT" class="pin" style="--c:#dc2626;display:none"><b>Ziel</b><i></i></div>
+      <svg id="car" viewBox="0 0 30 30"><circle cx="15" cy="15" r="13" fill="#111827" stroke="#fff" stroke-width="2.5"/><path d="M15 6 L22 21 L15 17.5 L8 21 Z" fill="#fff"/></svg>
+      <div id="labels"></div>
+    </div>
+    <div id="viewseg" class="fl"><button data-v="2d" class="on">2D</button><button data-v="3d">3D</button><button data-v="mtn">⛰ Gebirge</button></div>
+    <div id="mapbtns" class="fl">
+      <button id="zIn" title="Hineinzoomen">+</button>
+      <button id="zOut" title="Herauszoomen">−</button>
+      <hr>
+      <button id="rotL" title="Drehen">⟲</button>
+      <button id="rotR" title="Drehen">⟳</button>
+      <button id="compass" title="Norden oben"><svg width="22" height="22" viewBox="0 0 22 22"><path d="M11 2 L15 11 L11 9.5 L7 11 Z" fill="#dc2626"/><path d="M11 20 L15 11 L11 12.5 L7 11 Z" fill="#9ca3af"/></svg></button>
+      <hr>
+      <button id="bldBtn" title="3D-Gebäude laden">🏢</button>
+      <button id="bigBtn" class="mob" title="Karte vergrößern">⤢</button>
+    </div>
+    <div id="mtnCard" class="fl">
+      <b>Höhe der Knoten</b>
+      <div class="seg" id="hSeg" style="margin-top:6px"><button data-v="g" class="on">g</button><button data-v="h">h</button><button data-v="f">f = g+h</button></div>
+      <label class="sl" style="margin:8px 0 0"><span>Skala</span><input id="hMul" type="range" min="0.2" max="2.5" step="0.05" value="1"></label>
+      <label class="ck" style="margin:6px 0 0"><input type="checkbox" id="autoRot"><span>Langsam drehen</span></label>
+      <p id="mtnHint"></p>
+    </div>
+    <div id="toast"></div>
+    <div id="loading"><div><span class="spin"></span><span id="loadTxt">Lade …</span></div></div>
+    <div id="attrib">© OpenStreetMap-Mitwirkende</div>
   </div>
 </div>
-<div id="map"></div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
 <script>
-const $ = id => document.getElementById(id);
-const map = L.map('map', {preferCanvas:true,zoomControl:false,attributionControl:false}).setView([52.5200, 13.4050], 15);
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© OpenStreetMap-Mitwirkende'}).addTo(map);
-const canvas = L.canvas({padding:.5});
+'use strict';
+(function(){
+var $=function(s){return document.querySelector(s)};
+var $$=function(s){return Array.prototype.slice.call(document.querySelectorAll(s))};
+var PI=Math.PI, RM=6378137, CIRC=2*PI*RM;
+function clamp(v,a,b){return v<a?a:v>b?b:v}
+function lerp(a,b,t){return a+(b-a)*t}
+var DARK=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches;
 
-let pts = [], markers = [], graph = null, gLayer = L.layerGroup().addTo(map), jamLayer = L.layerGroup().addTo(map), aLayer = L.layerGroup().addTo(map);
-let run = null, timer = null, paused = false;
+/* ================= Geo ================= */
+function mercX(lon){return lon*PI/180*RM}
+function mercY(lat){return RM*Math.log(Math.tan(PI/4+lat*PI/360))}
+function lonOf(x){return x/RM*180/PI}
+function latOf(y){return (2*Math.atan(Math.exp(y/RM))-PI/2)*180/PI}
+function hav(la1,lo1,la2,lo2){var r=PI/180,dLa=(la2-la1)*r,dLo=(lo2-lo1)*r;var s1=Math.sin(dLa/2),s2=Math.sin(dLo/2);var x=s1*s1+Math.cos(la1*r)*Math.cos(la2*r)*s2*s2;return 2*6371008.8*Math.asin(Math.min(1,Math.sqrt(x)))}
+var O={x:0,y:0,k:1};
+function setOrigin(lat,lon){O.x=mercX(lon);O.y=mercY(lat);O.k=Math.cos(lat*PI/180)}
+function toLocal(lat,lon){return [(mercX(lon)-O.x)*O.k,(mercY(lat)-O.y)*O.k]}
+function localLL(x,y){return {lat:latOf(y/O.k+O.y),lon:lonOf(x/O.k+O.x)}}
 
-function say(t){ $('status').innerHTML = t; }
-const hav = (a,b) => {
-  const R=6371000, r=Math.PI/180, dLa=(b.lat-a.lat)*r, dLo=(b.lon-a.lon)*r;
-  const x=Math.sin(dLa/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dLo/2)**2;
-  return 2*R*Math.asin(Math.sqrt(x));
+/* ================= Format ================= */
+function nf(v,d){return v.toLocaleString('de-DE',{minimumFractionDigits:d,maximumFractionDigits:d})}
+function fDist(m){return m<1000?Math.round(m)+' m':nf(m/1000,2)+' km'}
+function fTime(s){if(s<60)return Math.round(s)+' s';var m=Math.floor(s/60),r=Math.round(s-m*60);if(r===60){m++;r=0}return m+':'+(r<10?'0':'')+r+' min'}
+function fCost(v){if(v===Infinity)return '∞';return G&&G.crit==='time'?fTime(v):fDist(v)}
+function fDelta(v){return G&&G.crit==='time'?fTime(v):fDist(v)}
+
+/* ================= Matrices ================= */
+var M4={
+ persp:function(fy,a,n,f){var t=1/Math.tan(fy/2),nf_=1/(n-f);return [t/a,0,0,0,0,t,0,0,0,0,(f+n)*nf_,-1,0,0,2*f*n*nf_,0]},
+ look:function(e,c,u){var zx=e[0]-c[0],zy=e[1]-c[1],zz=e[2]-c[2],l=Math.sqrt(zx*zx+zy*zy+zz*zz);zx/=l;zy/=l;zz/=l;
+  var xx=u[1]*zz-u[2]*zy,xy=u[2]*zx-u[0]*zz,xz=u[0]*zy-u[1]*zx;l=Math.sqrt(xx*xx+xy*xy+xz*xz);xx/=l;xy/=l;xz/=l;
+  var yx=zy*xz-zz*xy,yy=zz*xx-zx*xz,yz=zx*xy-zy*xx;
+  return [xx,yx,zx,0,xy,yy,zy,0,xz,yz,zz,0,-(xx*e[0]+xy*e[1]+xz*e[2]),-(yx*e[0]+yy*e[1]+yz*e[2]),-(zx*e[0]+zy*e[1]+zz*e[2]),1]},
+ mul:function(a,b){var o=new Array(16);for(var i=0;i<4;i++)for(var j=0;j<4;j++){var s=0;for(var k=0;k<4;k++)s+=a[k*4+j]*b[i*4+k];o[i*4+j]=s}return o},
+ inv:function(m){var a00=m[0],a01=m[1],a02=m[2],a03=m[3],a10=m[4],a11=m[5],a12=m[6],a13=m[7],a20=m[8],a21=m[9],a22=m[10],a23=m[11],a30=m[12],a31=m[13],a32=m[14],a33=m[15];
+  var b00=a00*a11-a01*a10,b01=a00*a12-a02*a10,b02=a00*a13-a03*a10,b03=a01*a12-a02*a11,b04=a01*a13-a03*a11,b05=a02*a13-a03*a12,b06=a20*a31-a21*a30,b07=a20*a32-a22*a30,b08=a20*a33-a23*a30,b09=a21*a32-a22*a31,b10=a21*a33-a23*a31,b11=a22*a33-a23*a32;
+  var d=b00*b11-b01*b10+b02*b09+b03*b08-b04*b07+b05*b06;if(!d)return null;d=1/d;
+  return [(a11*b11-a12*b10+a13*b09)*d,(a02*b10-a01*b11-a03*b09)*d,(a31*b05-a32*b04+a33*b03)*d,(a22*b04-a21*b05-a23*b03)*d,(a12*b08-a10*b11-a13*b07)*d,(a00*b11-a02*b08+a03*b07)*d,(a32*b02-a30*b05-a33*b01)*d,(a20*b05-a22*b02+a23*b01)*d,(a10*b10-a11*b08+a13*b06)*d,(a01*b08-a00*b10-a03*b06)*d,(a30*b04-a31*b02+a33*b00)*d,(a21*b02-a20*b04-a23*b00)*d,(a11*b07-a10*b09-a12*b06)*d,(a00*b09-a01*b07+a02*b06)*d,(a31*b01-a30*b03-a32*b00)*d,(a20*b03-a21*b01+a22*b00)*d]},
+ xf:function(m,x,y,z,w){return [m[0]*x+m[4]*y+m[8]*z+m[12]*w,m[1]*x+m[5]*y+m[9]*z+m[13]*w,m[2]*x+m[6]*y+m[10]*z+m[14]*w,m[3]*x+m[7]*y+m[11]*z+m[15]*w]}
 };
 
-map.on('click', e => {
-  if (graph) { if (!run || run.done) jam(e.latlng); return; }
-  if (pts.length >= 2) return;
-  pts.push(e.latlng);
-  markers.push(L.circleMarker(e.latlng,{radius:9,color:pts.length===1?'#16a34a':'#dc2626',fillOpacity:.9}).addTo(map).bindTooltip(pts.length===1?'Start':'Ziel',{permanent:true,direction:'top'}));
-  if (pts.length===1) say('Jetzt den <b>Endpunkt</b> anklicken.');
-  else { say('Bereit: „Graph laden“ wandelt die Straßen in Knoten und Kanten um.'); $('bGraph').disabled=false; }
-});
+/* ================= WebGL ================= */
+var cv=$('#gl');
+var gl=cv.getContext('webgl',{antialias:true,alpha:false})||cv.getContext('experimental-webgl',{antialias:true,alpha:false});
+if(!gl){$('#mapwrap').innerHTML='<div style="padding:24px">Dein Browser unterstützt leider kein WebGL. <a href="/">Zur Version 1</a></div>';return}
+function mkShader(t,src){var s=gl.createShader(t);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s}
+function mkProg(vs,fs,a0){var p=gl.createProgram();gl.attachShader(p,mkShader(gl.VERTEX_SHADER,vs));gl.attachShader(p,mkShader(gl.FRAGMENT_SHADER,fs));gl.bindAttribLocation(p,0,a0);gl.linkProgram(p);
+ if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));
+ var o={p:p,a:{},u:{}},i,n;
+ for(i=0,n=gl.getProgramParameter(p,gl.ACTIVE_ATTRIBUTES);i<n;i++){var an=gl.getActiveAttrib(p,i).name;o.a[an]=gl.getAttribLocation(p,an)}
+ for(i=0,n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i<n;i++){var un=gl.getActiveUniform(p,i).name;o.u[un]=gl.getUniformLocation(p,un)}
+ return o}
 
-$('bReset').onclick = reset;
-function reset(){
-  clearInterval(timer); run=null; graph=null; pts=[]; paused=false;
-  markers.forEach(m=>m.remove()); markers=[];
-  gLayer.clearLayers(); jamLayer.clearLayers(); aLayer.clearLayers();
-  $('bGraph').disabled=true; $('bRun').disabled=true; $('bPause').disabled=true;
-  say('Klicke auf die Karte: erst den <b>Startpunkt</b>, dann den <b>Endpunkt</b>.');
+var TILE_P=mkProg(
+'attribute vec2 a_uv;uniform mat4 u_mvp;uniform vec4 u_rect;uniform vec4 u_uvr;varying vec2 v_uv;\n'+
+'void main(){vec2 p=vec2(mix(u_rect.x,u_rect.z,a_uv.x),mix(u_rect.y,u_rect.w,a_uv.y));v_uv=vec2(mix(u_uvr.x,u_uvr.z,a_uv.x),mix(u_uvr.y,u_uvr.w,a_uv.y));gl_Position=u_mvp*vec4(p,0.0,1.0);}',
+'precision mediump float;uniform sampler2D u_tex;uniform float u_fade;uniform vec3 u_bg;varying vec2 v_uv;\n'+
+'void main(){vec4 c=texture2D(u_tex,v_uv);gl_FragColor=vec4(mix(c.rgb,u_bg,u_fade),1.0);}','a_uv');
+
+var LINE_P=mkProg(
+'attribute vec3 a_pos;attribute vec3 a_oth;attribute float a_side;attribute float a_state;attribute float a_jam;\n'+
+'uniform mat4 u_mvp;uniform vec2 u_res;uniform float u_dpr;uniform float u_dark;uniform float u_baseA;uniform float u_zs;uniform float u_alpha;uniform float u_wmul;\n'+
+'varying vec4 v_col;\n'+
+'void main(){\n'+
+' vec4 cp=u_mvp*vec4(a_pos.xy,a_pos.z*u_zs,1.0);vec4 co=u_mvp*vec4(a_oth.xy,a_oth.z*u_zs,1.0);\n'+
+' vec2 sp=cp.xy/cp.w*u_res*0.5;vec2 so=co.xy/co.w*u_res*0.5;vec2 d=so-sp;float L=length(d);d=L>0.0001?d/L:vec2(1.0,0.0);vec2 n=vec2(-d.y,d.x);\n'+
+' float s=a_state;float w;vec4 c;\n'+
+' if(s<0.5){w=1.4;c=mix(vec4(0.42,0.46,0.53,u_baseA),vec4(0.62,0.66,0.73,u_baseA),u_dark);}\n'+
+' else if(s<1.5){w=2.8;c=vec4(0.96,0.62,0.04,0.95);}\n'+
+' else if(s<2.5){w=5.5;c=vec4(0.86,0.15,0.15,1.0);}\n'+
+' else if(s<3.5){w=0.0;c=vec4(0.0);}\n'+
+' else if(s<4.5){w=1.7;c=vec4(0.49,0.83,0.99,0.9);}\n'+
+' else if(s<6.5){w=4.0;c=vec4(0.02,0.71,0.83,1.0);}\n'+
+' else if(s<7.5){w=9.0;c=mix(vec4(1.0,1.0,1.0,0.95),vec4(0.05,0.05,0.07,0.95),u_dark);}\n'+
+' else if(s<10.5){w=4.0;c=vec4(0.98,0.44,0.52,1.0);}\n'+
+' else if(s<11.5){w=4.0;c=vec4(0.58,0.64,0.72,1.0);}\n'+
+' else if(s<12.5){w=4.5;c=vec4(0.55,0.36,0.96,0.95);}\n'+
+' else if(s<13.5){w=4.5;c=vec4(0.08,0.72,0.65,0.95);}\n'+
+' else {w=4.5;c=vec4(0.93,0.28,0.6,0.95);}\n'+
+' if(a_jam>1.01&&s<1.5){bool full=a_jam>999.0;c=vec4(mix(c.rgb,vec3(0.64,0.11,0.69),full?1.0:0.8),max(c.a,0.9));w+=full?4.5:2.5;}\n'+
+' w*=u_wmul;\n'+
+' cp.xy+=n*a_side*(w*0.5+0.35)*u_dpr/(u_res*0.5)*cp.w;\n'+
+' gl_Position=cp;v_col=vec4(c.rgb,c.a*u_alpha);}',
+'precision mediump float;varying vec4 v_col;void main(){gl_FragColor=v_col;}','a_pos');
+
+var PT_P=mkProg(
+'attribute vec2 a_pos;attribute float a_z;attribute float a_state;\n'+
+'uniform mat4 u_mvp;uniform float u_dpr;uniform float u_lift;uniform float u_zs;uniform float u_idle;uniform float u_dark;uniform float u_alpha;\n'+
+'varying vec4 v_col;varying float v_ring;\n'+
+'void main(){float s=a_state;float sz;vec4 c;float r=0.0;\n'+
+' if(s<0.5){sz=u_idle;c=mix(vec4(0.36,0.4,0.46,0.95),vec4(0.7,0.73,0.8,0.95),u_dark);if(u_lift>0.5)sz=0.0;}\n'+
+' else if(s<1.5){sz=7.0;c=vec4(0.23,0.51,0.96,1.0);}\n'+
+' else if(s<2.5){sz=4.6;c=vec4(0.96,0.62,0.04,1.0);}\n'+
+' else if(s<3.5){sz=15.0;c=mix(vec4(0.07,0.09,0.15,1.0),vec4(0.95,0.95,0.97,1.0),u_dark);r=1.0;}\n'+
+' else if(s<4.5){sz=16.0;c=vec4(0.09,0.64,0.29,1.0);r=1.0;}\n'+
+' else if(s<5.5){sz=16.0;c=vec4(0.86,0.15,0.15,1.0);r=1.0;}\n'+
+' else if(s<6.5){sz=14.0;c=vec4(0.02,0.71,0.83,1.0);r=1.0;}\n'+
+' else if(s<7.5){sz=0.0;c=vec4(0.0);}\n'+
+' else if(s<8.5){sz=5.5;c=vec4(0.86,0.15,0.15,1.0);}\n'+
+' else if(s<9.5){sz=9.0;c=mix(vec4(1.0,1.0,1.0,0.95),vec4(0.05,0.05,0.07,0.95),u_dark);}\n'+
+' else {sz=13.0;c=vec4(0.98,0.44,0.52,1.0);r=1.0;}\n'+
+' gl_Position=u_mvp*vec4(a_pos,a_z*u_zs*u_lift,1.0);gl_PointSize=sz*u_dpr;v_col=vec4(c.rgb,c.a*u_alpha);v_ring=r;}',
+'precision mediump float;varying vec4 v_col;varying float v_ring;\n'+
+'void main(){vec2 q=gl_PointCoord*2.0-1.0;float d=dot(q,q);if(d>1.0)discard;vec3 c=v_col.rgb;if(v_ring>0.5&&d>0.42)c=vec3(1.0);gl_FragColor=vec4(c,v_col.a);}','a_pos');
+
+var BLD_P=mkProg(
+'attribute vec3 a_pos;attribute float a_shade;uniform mat4 u_mvp;uniform vec3 u_col;varying vec3 v_c;void main(){gl_Position=u_mvp*vec4(a_pos,1.0);v_c=u_col*a_shade;}',
+'precision mediump float;varying vec3 v_c;void main(){gl_FragColor=vec4(v_c,1.0);}','a_pos');
+
+var quadBuf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,quadBuf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([0,0,1,0,0,1,0,1,1,0,1,1]),gl.STATIC_DRAW);
+gl.disable(gl.CULL_FACE);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+var maxAttr=gl.getParameter(gl.MAX_VERTEX_ATTRIBS);
+function resetAttrs(){for(var i=0;i<Math.min(maxAttr,8);i++)gl.disableVertexAttribArray(i)}
+function arr(loc,buf,size,stride,off){if(loc===undefined||loc<0)return;gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,size,gl.FLOAT,false,stride||0,off||0)}
+function cst(loc,v){if(loc===undefined||loc<0)return;gl.disableVertexAttribArray(loc);gl.vertexAttrib1f(loc,v)}
+function mkBuf(data,dyn){var b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,data,dyn?gl.DYNAMIC_DRAW:gl.STATIC_DRAW);return b}
+
+/* ================= Camera ================= */
+var FOV=0.6435;
+var cam={x:mercX(13.395),y:mercY(52.518),zoom:14.6,bearing:0,pitch:0};
+setOrigin(52.518,13.395);
+var view={w:1,h:1,mvp:null,inv:null,eye:[0,0,1],focal:1,dist:1};
+var dpr=1, dirty=true;
+function mppLocal(z){return CIRC/(256*Math.pow(2,z))*O.k}
+function camMatrices(){
+ var W=view.w,H=view.h,mpp=mppLocal(cam.zoom),focal=0.5*H/Math.tan(FOV/2),dist=focal*mpp;
+ var p=cam.pitch*PI/180,b=cam.bearing*PI/180,fx=Math.sin(b),fy=Math.cos(b);
+ var cx=(cam.x-O.x)*O.k,cy=(cam.y-O.y)*O.k;
+ var eye=[cx-fx*dist*Math.sin(p),cy-fy*dist*Math.sin(p),dist*Math.cos(p)];
+ var V=M4.look(eye,[cx,cy,0],[fx,fy,0]),P=M4.persp(FOV,W/H,dist*0.03,dist*40);
+ view.mvp=M4.mul(P,V);view.inv=M4.inv(view.mvp);view.eye=eye;view.focal=focal;view.dist=dist;view.cx=cx;view.cy=cy;view.mpp=mpp;
 }
+function project(x,y,z){var v=M4.xf(view.mvp,x,y,z||0,1);if(v[3]<=0)return null;return [(v[0]/v[3]*0.5+0.5)*view.w,(0.5-v[1]/v[3]*0.5)*view.h]}
+function ground(sx,sy,h){h=h||0;var nx=sx/view.w*2-1,ny=1-sy/view.h*2;var a=M4.xf(view.inv,nx,ny,-1,1),b=M4.xf(view.inv,nx,ny,1,1);
+ a=[a[0]/a[3],a[1]/a[3],a[2]/a[3]];b=[b[0]/b[3],b[1]/b[3],b[2]/b[3]];if(Math.abs(a[2]-b[2])<1e-9)return null;var t=(a[2]-h)/(a[2]-b[2]);if(t<0)return null;
+ return [a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])]}
+function resize(){var r=cv.getBoundingClientRect();dpr=Math.min(window.devicePixelRatio||1,2);view.w=Math.max(1,r.width);view.h=Math.max(1,r.height);
+ var W=Math.round(view.w*dpr),H=Math.round(view.h*dpr);if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H}dirty=true}
+window.addEventListener('resize',resize);
+if(window.ResizeObserver)new ResizeObserver(resize).observe($('#mapwrap'));
+resize();camMatrices();
 
-$('bGraph').onclick = async () => {
-  const [a,b] = pts, d = hav(a,b);
-  if (d > 6000) return say('Start und Ziel sind zu weit auseinander (max. ca. 6 km).');
-  const pad = Math.max(0.003, Math.abs(a.lat-b.lat)*0.3, Math.abs(a.lng-b.lng)*0.3*0.6);
-  const s=Math.min(a.lat,b.lat)-pad, n=Math.max(a.lat,b.lat)+pad, w=Math.min(a.lng,b.lng)-pad*1.6, e=Math.max(a.lng,b.lng)+pad*1.6;
-  const car='motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|living_street|service|road';
-  const foot='trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian|footway|path|steps|track|cycleway|road';
-  const types = $('mode').value==='car' ? car : foot;
-  const q = `[out:json][timeout:25];way["highway"~"^(${types})$"](${s},${w},${n},${e});(._;>;);out skel qt;`;
-  $('bGraph').disabled=true; say('Lade Straßendaten von OpenStreetMap (Overpass) …');
-  try{
-    const ctl=new AbortController(), to=setTimeout(()=>ctl.abort(),15000);
-    const r = await fetch('https://overpass-api.de/api/interpreter', {method:'POST', body:'data='+encodeURIComponent(q), signal:ctl.signal});
-    clearTimeout(to);
-    if(!r.ok) throw new Error('HTTP '+r.status);
-    buildGraph((await r.json()).elements);
-  }catch(err){
-    buildGraph(demoNet(s,w,n,e));
-    say('<b>Demo-Netz</b>: OpenStreetMap ist hier nicht erreichbar. '+$('status').innerHTML);
-  }
-};
+var camAnim=null;
+function flyTo(t,ms){var f={x:cam.x,y:cam.y,zoom:cam.zoom,bearing:cam.bearing,pitch:cam.pitch};var to={x:t.x!==undefined?t.x:f.x,y:t.y!==undefined?t.y:f.y,zoom:t.zoom!==undefined?t.zoom:f.zoom,bearing:t.bearing!==undefined?t.bearing:f.bearing,pitch:t.pitch!==undefined?t.pitch:f.pitch};
+ var db=((to.bearing-f.bearing)%360+540)%360-180;to.bearing=f.bearing+db;camAnim={f:f,t:to,t0:performance.now(),d:ms||900}}
+function stepCamAnim(now){if(!camAnim)return;var k=clamp((now-camAnim.t0)/camAnim.d,0,1),e=k<.5?2*k*k:1-Math.pow(-2*k+2,2)/2;
+ ['x','y','zoom','bearing','pitch'].forEach(function(p){cam[p]=lerp(camAnim.f[p],camAnim.t[p],e)});if(k>=1)camAnim=null;dirty=true}
+function fitLocal(x0,y0,x1,y1,extra){var w=Math.max(60,x1-x0),h=Math.max(60,y1-y0);var mpp=Math.max(w/(view.w*0.78),h/(view.h*0.74));
+ var z=Math.log(CIRC*O.k/(256*mpp))/Math.LN2;return {x:(x0+x1)/2/O.k+O.x,y:(y0+y1)/2/O.k+O.y,zoom:clamp(z+(extra||0),3,19)}}
 
-function demoNet(s,w,n,e){
-  const N=24, els=[], id=(i,j)=>i*N+j+1;
-  let x=7; const rnd=()=>(x=(x*16807)%2147483647)/2147483647;
-  for(let i=0;i<N;i++)for(let j=0;j<N;j++)els.push({type:'node',id:id(i,j),lat:s+(n-s)*(i+(rnd()-.5)*.6)/(N-1),lon:w+(e-w)*(j+(rnd()-.5)*.6)/(N-1)});
-  for(let i=0;i<N;i++)for(let j=0;j<N;j++){
-    if(j<N-1&&rnd()<.85)els.push({type:'way',nodes:[id(i,j),id(i,j+1)]});
-    if(i<N-1&&rnd()<.85)els.push({type:'way',nodes:[id(i,j),id(i+1,j)]});
-    if(i<N-1&&j<N-1&&rnd()<.12)els.push({type:'way',nodes:[id(i,j),id(i+1,j+1)]});
-  }
-  return els;
+/* ================= Tiles ================= */
+var PROV={light:{u:function(z,x,y){return 'https://'+'abcd'[(x+y)&3]+'.basemaps.cartocdn.com/light_all/'+z+'/'+x+'/'+y+'@2x.png'},max:20,attr:'© OpenStreetMap-Mitwirkende · © CARTO'},
+ dark:{u:function(z,x,y){return 'https://'+'abcd'[(x+y)&3]+'.basemaps.cartocdn.com/dark_all/'+z+'/'+x+'/'+y+'@2x.png'},max:20,attr:'© OpenStreetMap-Mitwirkende · © CARTO'},
+ osm:{u:function(z,x,y){return 'https://tile.openstreetmap.org/'+z+'/'+x+'/'+y+'.png'},max:19,attr:'© OpenStreetMap-Mitwirkende'}};
+var prov=DARK?'dark':'light', tiles=new Map(), inflight=0, tileFails=0, tileOK=0, tq=[];
+function setProv(p){prov=p;tiles.forEach(function(t){if(t.tex)gl.deleteTexture(t.tex)});tiles.clear();$('#attrib').textContent=PROV[p].attr;dirty=true}
+$('#attrib').textContent=PROV[prov].attr;
+function getTile(z,x,y,want){var k=prov+'/'+z+'/'+x+'/'+y,t=tiles.get(k);if(!t&&want){t={z:z,x:x,y:y,k:k,st:0,used:0};tiles.set(k,t);tq.push(t)}if(t)t.used=frameNo;return t}
+function pumpTiles(){while(inflight<12&&tq.length){var t=tq.pop();if(t.used<frameNo-2&&tq.length>20){tiles.delete(t.k);continue}loadTile(t)}}
+function loadTile(t){inflight++;t.st=1;var img=new Image();img.crossOrigin='anonymous';var myProv=prov;
+ img.onload=function(){inflight--;if(myProv!==prov)return;try{var tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);
+   gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);t.tex=tex;t.st=2;tileOK++;dirty=true}
+   catch(e){t.st=3;fail()}};
+ img.onerror=function(){inflight--;if(myProv!==prov)return;t.st=3;fail()};
+ img.src=PROV[prov].u(t.z,t.x,t.y)}
+function fail(){tileFails++;if(tileFails>10&&tileOK<3&&prov!=='osm'){tileFails=0;setProv('osm')}}
+function gcTiles(){if(tiles.size<350)return;var a=[];tiles.forEach(function(t){a.push(t)});a.sort(function(p,q){return p.used-q.used});
+ for(var i=0;i<a.length-280;i++){if(a[i].tex)gl.deleteTexture(a[i].tex);tiles.delete(a[i].k)}}
+function neededTiles(){
+ var W=view.w,H=view.h,ps=[[0,0],[W,0],[W,H],[0,H],[W/2,0],[0,H/2],[W,H/2]],g=[],i;
+ for(i=0;i<ps.length;i++){var q=ground(ps[i][0],ps[i][1]);if(q)g.push(q)}
+ if(g.length<3)return [];
+ var x0=1e18,y0=1e18,x1=-1e18,y1=-1e18;g.forEach(function(q){x0=Math.min(x0,q[0]);y0=Math.min(y0,q[1]);x1=Math.max(x1,q[0]);y1=Math.max(y1,q[1])});
+ var lim=view.dist*12;x0=Math.max(x0,view.cx-lim);x1=Math.min(x1,view.cx+lim);y0=Math.max(y0,view.cy-lim);y1=Math.min(y1,view.cy+lim);
+ var bx0=x0/O.k+O.x,bx1=x1/O.k+O.x,by0=y0/O.k+O.y,by1=y1/O.k+O.y;
+ var zMax=Math.min(PROV[prov].max,Math.max(0,Math.round(cam.zoom))),z0=Math.max(0,zMax-6),out=[],e=view.eye;
+ function rec(z,tx,ty){var size=CIRC/Math.pow(2,z),X0=-PI*RM+tx*size,X1=X0+size,Y1=PI*RM-ty*size,Y0=Y1-size;
+  if(X1<bx0||X0>bx1||Y1<by0||Y0>by1)return;
+  if(z<zMax){var lx0=(X0-O.x)*O.k,lx1=(X1-O.x)*O.k,ly0=(Y0-O.y)*O.k,ly1=(Y1-O.y)*O.k;
+   var dx=Math.max(lx0-e[0],0,e[0]-lx1),dy=Math.max(ly0-e[1],0,e[1]-ly1),d=Math.sqrt(dx*dx+dy*dy+e[2]*e[2]);
+   if(size*O.k/d*view.focal>300){rec(z+1,tx*2,ty*2);rec(z+1,tx*2+1,ty*2);rec(z+1,tx*2,ty*2+1);rec(z+1,tx*2+1,ty*2+1);return}}
+  out.push([z,tx,ty])}
+ var s0=CIRC/Math.pow(2,z0),n0=Math.pow(2,z0);
+ var ax=clamp(Math.floor((bx0+PI*RM)/s0),0,n0-1),bx=clamp(Math.floor((bx1+PI*RM)/s0),0,n0-1),ay=clamp(Math.floor((PI*RM-by1)/s0),0,n0-1),by=clamp(Math.floor((PI*RM-by0)/s0),0,n0-1);
+ for(var tx=ax;tx<=bx;tx++)for(var ty=ay;ty<=by;ty++)rec(z0,tx,ty);
+ return out.length>220?out.slice(0,220):out}
+function drawTiles(fade){
+ var need=neededTiles(),P=TILE_P,bg=DARK?[0.055,0.063,0.082]:[0.957,0.961,0.973];
+ gl.useProgram(P.p);resetAttrs();arr(P.a.a_uv,quadBuf,2);gl.uniformMatrix4fv(P.u.u_mvp,false,new Float32Array(view.mvp));
+ gl.uniform1f(P.u.u_fade,fade);gl.uniform3f(P.u.u_bg,bg[0],bg[1],bg[2]);gl.activeTexture(gl.TEXTURE0);gl.uniform1i(P.u.u_tex,0);
+ need.sort(function(a,b){return a[0]-b[0]});
+ for(var i=0;i<need.length;i++){var z=need[i][0],x=need[i][1],y=need[i][2],t=getTile(z,x,y,true),tt=t,u0=0,v0=0,sub=1;
+  if(!t||t.st!==2){tt=null;for(var d=1;d<=6&&z-d>=0;d++){var at=getTile(z-d,x>>d,y>>d,false);if(at&&at.st===2){tt=at;sub=1/Math.pow(2,d);u0=(x-((x>>d)<<d))*sub;v0=(y-((y>>d)<<d))*sub;break}}}
+  if(!tt)continue;var size=CIRC/Math.pow(2,z),X0=-PI*RM+x*size,Y1=PI*RM-y*size;
+  gl.uniform4f(P.u.u_rect,(X0-O.x)*O.k,(Y1-O.y)*O.k,(X0+size-O.x)*O.k,(Y1-size-O.y)*O.k);gl.uniform4f(P.u.u_uvr,u0,v0,u0+sub,v0+sub);
+  gl.bindTexture(gl.TEXTURE_2D,tt.tex);gl.drawArrays(gl.TRIANGLES,0,6)}
+ pumpTiles();gcTiles()}
+
+/* ================= Overpass ================= */
+var EPS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+function fetchTO(url,opt,ms){return new Promise(function(res,rej){var ctl=window.AbortController?new AbortController():null,done=false;if(ctl)opt.signal=ctl.signal;
+ var to=setTimeout(function(){if(!done){done=true;if(ctl)ctl.abort();rej(new Error('timeout'))}},ms);
+ fetch(url,opt).then(function(r){if(done)return;done=true;clearTimeout(to);res(r)},function(e){if(done)return;done=true;clearTimeout(to);rej(e)})})}
+function overpass(q,ms){var i=0;function next(){if(i>=EPS.length)return Promise.reject(new Error('overpass'));var ep=EPS[i++];
+ return fetchTO(ep,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(q)},ms||20000).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}).catch(function(){return next()})}
+ return next()}
+
+/* ================= State ================= */
+var pts=[];           // [{lat,lon}]
+var G=null;           // graph
+var S=null;           // current search
+var run={on:false,paused:false,acc:0};
+var alg='astar', W=1, mode='car', crit='dist', tool='pts', viewMode='2d', hMode='g', hMul=1;
+var path=null, selNode=-1, alts=[], ghosts=[], carAnim=null, blds=null, frameNo=0, reveal=null;
+var ghostOn=true, altOn=true;
+
+/* ================= Graph build ================= */
+var CAR='motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|living_street|service|road';
+var FOOT='trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian|footway|path|steps|track|cycleway|road|primary_link|secondary_link|tertiary_link';
+var SPD={motorway:120,motorway_link:60,trunk:80,trunk_link:50,primary:50,primary_link:40,secondary:50,secondary_link:40,tertiary:45,tertiary_link:35,unclassified:40,residential:30,living_street:7,service:15,road:30};
+function speedOf(t){var m=t.maxspeed,v=null;if(m){var r=/^(\d+(?:\.\d+)?)\s*(mph)?/.exec(m);if(r){v=parseFloat(r[1])*(r[2]?1.609:1)}
+  else if(/urban/.test(m))v=50;else if(/rural/.test(m))v=100;else if(/zone:?30/.test(m))v=30;else if(/zone:?20/.test(m))v=20;else if(/living|walk/.test(m))v=7;else if(m==='none')v=130}
+ if(!v||v<3)v=SPD[t.highway]||30;return v/3.6}
+function onewayOf(t,md){if(md==='foot')return 0;var o=t.oneway;if(o==='yes'||o==='1'||o==='true')return 1;if(o==='-1'||o==='reverse')return -1;if(o==='no')return 0;
+ if(t.junction==='roundabout'||t.junction==='circular'||t.highway==='motorway')return 1;return 0}
+
+function demoData(s,w,n,e){var N=22,els=[],id=function(i,j){return i*N+j+1},x=11;var rnd=function(){x=(x*16807)%2147483647;return x/2147483647};
+ for(var i=0;i<N;i++)for(var j=0;j<N;j++)els.push({type:'node',id:id(i,j),lat:s+(n-s)*(i+(rnd()-.5)*.55)/(N-1),lon:w+(e-w)*(j+(rnd()-.5)*.55)/(N-1)});
+ var wid=1e6;function way(nd,tg){if(nd.length>1)els.push({type:'way',id:wid++,nodes:nd,tags:tg})}
+ for(i=0;i<N;i++){var tg={highway:i%5===0?'secondary':'residential',oneway:i%7===3?'yes':'no'},row=[id(i,0)];for(j=1;j<N;j++){if(rnd()<.1){way(row,tg);row=[id(i,j)];continue}row.push(id(i,j))}way(row,tg)}
+ for(j=0;j<N;j++){var tc={highway:j%6===0?'primary':'residential'},col=[id(0,j)];for(i=1;i<N;i++){if(rnd()<.1){way(col,tc);col=[id(i,j)];continue}col.push(id(i,j))}way(col,tc)}
+ for(i=0;i<N-1;i++)for(j=0;j<N-1;j++)if(rnd()<.06)els.push({type:'way',id:wid++,nodes:[id(i,j),id(i+1,j+1)],tags:{highway:'tertiary'}});
+ return {elements:els,demo:true}}
+
+function buildGraph(data,md,bbox){
+ var els=data.elements,nodes=new Map(),ways=[],i,j;
+ for(i=0;i<els.length;i++){var el=els[i];if(el.type==='node')nodes.set(el.id,el);else if(el.type==='way')ways.push(el)}
+ var use=new Map();
+ ways.forEach(function(w){w.nodes=(w.nodes||[]).filter(function(id){return nodes.has(id)});var L=w.nodes.length;w.nodes.forEach(function(id,k){use.set(id,(use.get(id)||0)+((k===0||k===L-1)?2:1))})});
+ var vid=new Map(),V=[];
+ function vtx(id){var k=vid.get(id);if(k===undefined){var nd=nodes.get(id);k=V.length;vid.set(id,k);V.push({id:id,lat:nd.lat,lon:nd.lon})}return k}
+ var E=[];
+ ways.forEach(function(w){var L=w.nodes.length;if(L<2)return;var tg=w.tags||{},ow=onewayOf(tg,md),sp=speedOf(tg);
+  var st=w.nodes[0],ll=[st],len=0;
+  for(var k=1;k<L;k++){var a=nodes.get(w.nodes[k-1]),b=nodes.get(w.nodes[k]);len+=hav(a.lat,a.lon,b.lat,b.lon);ll.push(w.nodes[k]);
+   if(use.get(w.nodes[k])>=2||k===L-1){var va=vtx(st),vb=vtx(w.nodes[k]);if(va!==vb&&len>0.01)E.push({a:va,b:vb,ll:ll,len:len,sp:sp,ow:ow});st=w.nodes[k];ll=[st];len=0}}});
+ // largest component
+ var par=new Int32Array(V.length);for(i=0;i<V.length;i++)par[i]=i;
+ function find(x){while(par[x]!==x){par[x]=par[par[x]];x=par[x]}return x}
+ E.forEach(function(e){var ra=find(e.a),rb=find(e.b);if(ra!==rb)par[ra]=rb});
+ var cnt=new Map();for(i=0;i<V.length;i++){var r=find(i);cnt.set(r,(cnt.get(r)||0)+1)}
+ var best=-1,bc=0;cnt.forEach(function(c,r){if(c>bc){bc=c;best=r}});
+ var remap=new Int32Array(V.length).fill(-1),NV=[];for(i=0;i<V.length;i++)if(find(i)===best){remap[i]=NV.length;NV.push(V[i])}
+ var NE=E.filter(function(e){return remap[e.a]>=0}).map(function(e){e.a=remap[e.a];e.b=remap[e.b];return e});
+ if(NV.length<2)return null;
+ // origin at bbox center
+ setOrigin((bbox.s+bbox.n)/2,(bbox.w+bbox.e)/2);
+ var n=NV.length,m=NE.length,g={n:n,m:m,mode:md,demo:!!data.demo,bbox:bbox};
+ g.x=new Float64Array(n);g.y=new Float64Array(n);g.lat=new Float64Array(n);g.lon=new Float64Array(n);
+ for(i=0;i<n;i++){var p=toLocal(NV[i].lat,NV[i].lon);g.x[i]=p[0];g.y[i]=p[1];g.lat[i]=NV[i].lat;g.lon[i]=NV[i].lon}
+ g.eA=new Int32Array(m);g.eB=new Int32Array(m);g.eLen=new Float64Array(m);g.eTime=new Float64Array(m);g.eJam=new Float64Array(m).fill(1);g.ePen=new Float64Array(m).fill(1);g.eOw=new Int8Array(m);g.ePts=[];
+ var vmax=1,segs=0,deg=new Int32Array(n);
+ NE.forEach(function(e,k){g.eA[k]=e.a;g.eB[k]=e.b;g.eLen[k]=e.len;g.eTime[k]=e.len/e.sp;g.eOw[k]=e.ow;if(e.sp>vmax)vmax=e.sp;
+  var f=new Float64Array(e.ll.length*2);e.ll.forEach(function(id,q){var nd=nodes.get(id),pp=toLocal(nd.lat,nd.lon);f[q*2]=pp[0];f[q*2+1]=pp[1]});g.ePts.push(f);segs+=e.ll.length-1;deg[e.a]++;deg[e.b]++});
+ g.vmax=vmax;g.deg=deg;g.segs=segs;
+ // adjacency (CSR, directed)
+ var outc=new Int32Array(n+1);
+ for(k=0;k<m;k++){var ow=g.eOw[k];if(ow!==-1)outc[g.eA[k]+1]++;if(ow!==1)outc[g.eB[k]+1]++}
+ for(i=0;i<n;i++)outc[i+1]+=outc[i];
+ var fill=outc.slice(0,n),at=new Int32Array(outc[n]),ae=new Int32Array(outc[n]);
+ for(var k=0;k<m;k++){var o2=g.eOw[k];if(o2!==-1){at[fill[g.eA[k]]]=g.eB[k];ae[fill[g.eA[k]]++]=k}if(o2!==1){at[fill[g.eB[k]]]=g.eA[k];ae[fill[g.eB[k]]++]=k}}
+ g.as=outc;g.at=at;g.ae=ae;
+ buildGraphBuffers(g);
+ return g}
+
+/* line vertex writer: 7 floats/vertex, 6 vertices/segment */
+function vw(a,o,x,y,z,ox,oy,oz,s){a[o]=x;a[o+1]=y;a[o+2]=z;a[o+3]=ox;a[o+4]=oy;a[o+5]=oz;a[o+6]=s;return o+7}
+function seg(a,o,x1,y1,z1,x2,y2,z2){o=vw(a,o,x1,y1,z1,x2,y2,z2,1);o=vw(a,o,x1,y1,z1,x2,y2,z2,-1);o=vw(a,o,x2,y2,z2,x1,y1,z1,-1);
+ o=vw(a,o,x2,y2,z2,x1,y1,z1,-1);o=vw(a,o,x1,y1,z1,x2,y2,z2,-1);o=vw(a,o,x2,y2,z2,x1,y1,z1,1);return o}
+
+function buildGraphBuffers(g){
+ var a=new Float32Array(g.segs*42),o=0;g.eV0=new Int32Array(g.m);g.eVN=new Int32Array(g.m);
+ for(var k=0;k<g.m;k++){var f=g.ePts[k];g.eV0[k]=o/7;for(var q=0;q+3<f.length;q+=2)o=seg(a,o,f[q],f[q+1],0,f[q+2],f[q+3],0);g.eVN[k]=o/7-g.eV0[k]}
+ g.vcount=o/7;g.edgeBuf=mkBuf(a);
+ g.eSt=new Float32Array(g.vcount).fill(3);g.eStBuf=mkBuf(g.eSt,true);
+ g.eJamV=new Float32Array(g.vcount).fill(1);g.eJamBuf=mkBuf(g.eJamV,true);
+ var np=new Float32Array(g.n*2);for(var i=0;i<g.n;i++){np[i*2]=g.x[i];np[i*2+1]=g.y[i]}
+ g.nPosBuf=mkBuf(np);g.nZ=new Float32Array(g.n);g.nZBuf=mkBuf(g.nZ,true);g.nSt=new Float32Array(g.n).fill(7);g.nStBuf=mkBuf(g.nSt,true);
+ g.treeArr=new Float32Array(g.segs*42);g.treeBuf=mkBuf(g.treeArr,true);g.treeN=0;g.treeUp=0;
+ g.dE=[1e9,-1];g.dN=[1e9,-1];g.dZ=[1e9,-1]}
+function markE(k,st){var g=G,v0=g.eV0[k],n=g.eVN[k];for(var i=0;i<n;i++)g.eSt[v0+i]=st;if(v0<g.dE[0])g.dE[0]=v0;if(v0+n>g.dE[1])g.dE[1]=v0+n}
+function markN(v,st){G.nSt[v]=st;if(v<G.dN[0])G.dN[0]=v;if(v+1>G.dN[1])G.dN[1]=v+1}
+function setZ(v,z){G.nZ[v]=z;if(v<G.dZ[0])G.dZ[0]=v;if(v+1>G.dZ[1])G.dZ[1]=v+1}
+function flush(){var g=G;if(!g)return;
+ if(g.dE[1]>=0){gl.bindBuffer(gl.ARRAY_BUFFER,g.eStBuf);gl.bufferSubData(gl.ARRAY_BUFFER,g.dE[0]*4,g.eSt.subarray(g.dE[0],g.dE[1]));g.dE=[1e9,-1]}
+ if(g.dN[1]>=0){gl.bindBuffer(gl.ARRAY_BUFFER,g.nStBuf);gl.bufferSubData(gl.ARRAY_BUFFER,g.dN[0]*4,g.nSt.subarray(g.dN[0],g.dN[1]));g.dN=[1e9,-1]}
+ if(g.dZ[1]>=0){gl.bindBuffer(gl.ARRAY_BUFFER,g.nZBuf);gl.bufferSubData(gl.ARRAY_BUFFER,g.dZ[0]*4,g.nZ.subarray(g.dZ[0],g.dZ[1]));g.dZ=[1e9,-1]}
+ if(g.treeUp<g.treeN){gl.bindBuffer(gl.ARRAY_BUFFER,g.treeBuf);gl.bufferSubData(gl.ARRAY_BUFFER,g.treeUp*28,g.treeArr.subarray(g.treeUp*7,g.treeN*7));g.treeUp=g.treeN}
+ if(g.jamDirty){gl.bindBuffer(gl.ARRAY_BUFFER,g.eJamBuf);gl.bufferSubData(gl.ARRAY_BUFFER,0,g.eJamV);g.jamDirty=false}}
+
+/* ================= Search ================= */
+function costOf(e){return (G.crit==='time'?G.eTime[e]:G.eLen[e])*G.eJam[e]*G.ePen[e]}
+function newSearch(a,w){var n=G.n,s={alg:a,w:w,g:new Float64Array(n).fill(Infinity),h:new Float64Array(n).fill(-1),par:new Int32Array(n).fill(-1),pe:new Int32Array(n).fill(-1),
+ st:new Uint8Array(n),hk:[],hv:[],exp:0,open:1,done:false,found:false,last:null,order:[]};s.g[G.s]=0;s.st[G.s]=1;hpush(s,key(s,G.s),G.s);return s}
+function hOf(s,v){var h=s.h[v];if(h<0){var d=hav(G.lat[v],G.lon[v],G.lat[G.t],G.lon[G.t]);h=G.crit==='time'?d/G.vmax:d;s.h[v]=h}return h}
+function key(s,v){return s.alg==='dijkstra'?s.g[v]:s.alg==='greedy'?hOf(s,v):s.g[v]+s.w*hOf(s,v)}
+function hpush(s,k,v){var K=s.hk,Vv=s.hv,i=K.length;K.push(k);Vv.push(v);while(i>0){var p=(i-1)>>1;if(K[p]<=K[i])break;var t=K[p];K[p]=K[i];K[i]=t;t=Vv[p];Vv[p]=Vv[i];Vv[i]=t;i=p}}
+function hpop(s){var K=s.hk,Vv=s.hv,top=Vv[0],tk=K[0],lk=K.pop(),lv=Vv.pop();if(K.length){K[0]=lk;Vv[0]=lv;var i=0,L=K.length;for(;;){var l=2*i+1,r=l+1,m=i;if(l<L&&K[l]<K[m])m=l;if(r<L&&K[r]<K[m])m=r;if(m===i)break;var t=K[m];K[m]=K[i];K[i]=t;t=Vv[m];Vv[m]=Vv[i];Vv[i]=t;i=m}}return [tk,top]}
+function step(s,detail){
+ while(s.hk.length){var pr=hpop(s),u=pr[1];if(s.st[u]===2)continue;
+  s.st[u]=2;s.exp++;s.open--;s.order.push(u);
+  var ev={u:u,k:pr[0],g:s.g[u],h:hOf(s,u),rel:[],goal:u===G.t};
+  if(u===G.t){s.done=true;s.found=true;s.last=ev;return ev}
+  for(var i=G.as[u];i<G.as[u+1];i++){var v=G.at[i],e=G.ae[i];
+   if(s.st[v]===2){if(detail)ev.rel.push({v:v,e:e,kind:'done'});continue}
+   var ng=s.g[u]+costOf(e);
+   if(ng<s.g[v]-1e-9){var old=s.g[v],kind=old===Infinity?'new':'better';var r={v:v,e:e,kind:kind,ng:ng,old:old};
+    if(kind==='better'&&detail){r.oldPar=s.par[v];r.oldPe=s.pe[v]}
+    if(kind==='new')s.open++;s.g[v]=ng;s.par[v]=u;s.pe[v]=e;s.st[v]=1;hpush(s,key(s,v),v);ev.rel.push(r)}
+   else ev.rel.push({v:v,e:e,kind:'worse',ng:ng,old:s.g[v]})}
+  s.last=ev;return ev}
+ s.done=true;s.found=false;s.last=null;return null}
+function runHidden(a,w){var s=newSearch(a,w),c=0;while(!s.done&&c++<5e6)step(s,false);return s}
+function pathOf(s){var vs=[],es=[];if(!s.found)return null;for(var v=G.t;v!==G.s;v=s.par[v]){vs.push(v);es.push(s.pe[v]);if(vs.length>G.n)return null}vs.push(G.s);vs.reverse();es.reverse();
+ var L=0,T=0;es.forEach(function(e){L+=G.eLen[e];T+=G.eTime[e]*G.eJam[e]});return {vs:vs,es:es,len:L,time:T,cost:s.g[G.t]}}
+
+/* ================= Heights (Gebirge) ================= */
+function val(v){if(!S||S.g[v]===Infinity)return 0;return hMode==='g'?S.g[v]:hMode==='h'?hOf(S,v):S.g[v]+hOf(S,v)}
+function zScale(){if(!G||!S)return 0;var h0=hOf(S,G.s);return h0>0?0.42*G.D/h0*hMul:0}
+function edgePolyFrom(e,from){var f=G.ePts[e],n=f.length/2,out=new Array(n);var fw=G.eA[e]===from;for(var i=0;i<n;i++){var j=fw?i:n-1-i;out[i]=[f[j*2],f[j*2+1]]}return out}
+function writeChain(arr,o,poly,za,zb){var L=0,i,cum=[0];for(i=1;i<poly.length;i++){L+=Math.hypot(poly[i][0]-poly[i-1][0],poly[i][1]-poly[i-1][1]);cum.push(L)}
+ for(i=0;i+1<poly.length;i++){var t1=L?cum[i]/L:0,t2=L?cum[i+1]/L:1;o=seg(arr,o,poly[i][0],poly[i][1],lerp(za,zb,t1),poly[i+1][0],poly[i+1][1],lerp(za,zb,t2))}return o}
+function treeAdd(u){var e=S.pe[u];if(e<0)return;var p=S.par[u],poly=edgePolyFrom(e,p),o=G.treeN*7;if(o+(poly.length-1)*42>G.treeArr.length)return;
+ o=writeChain(G.treeArr,o,poly,val(p),val(u));G.treeN=o/7}
+function rebuildHeights(){if(!G||!S)return;G.treeN=0;G.treeUp=0;for(var i=0;i<S.order.length;i++)treeAdd(S.order[i]);
+ for(var v=0;v<G.n;v++)if(S.st[v])G.nZ[v]=val(v);G.dZ=[0,G.n];
+ gl.bindBuffer(gl.ARRAY_BUFFER,G.treeBuf);gl.bufferSubData(gl.ARRAY_BUFFER,0,G.treeArr.subarray(0,Math.max(7,G.treeN*7)));G.treeUp=G.treeN;
+ if(path)buildPathBuf();if(selNode>=0)buildSelBuf();alts.forEach(buildAltBuf);dirty=true}
+
+/* route buffers */
+function routeLine(vs,es,zfun){var segs=0,i;for(i=0;i<es.length;i++)segs+=G.ePts[es[i]].length/2-1;var a=new Float32Array(segs*42),o=0,jn=new Float32Array(vs.length*4);
+ for(i=0;i<es.length;i++){var poly=edgePolyFrom(es[i],vs[i]);o=writeChain(a,o,poly,zfun(vs[i],i),zfun(vs[i+1],i+1))}
+ for(i=0;i<vs.length;i++){jn[i*4]=G.x[vs[i]];jn[i*4+1]=G.y[vs[i]];jn[i*4+2]=zfun(vs[i],i);jn[i*4+3]=0}
+ return {buf:mkBuf(a),n:o/7,jbuf:mkBuf(jn),jn:vs.length}}
+function freeRL(r){if(!r)return;gl.deleteBuffer(r.buf);gl.deleteBuffer(r.jbuf)}
+function buildPathBuf(){if(!path)return;freeRL(path.rl);path.rl=routeLine(path.vs,path.es,function(v){return val(v)})}
+var selRL=null;
+function buildSelBuf(){freeRL(selRL);selRL=null;if(selNode<0||!S||S.st[selNode]===0)return;var vs=[],es=[];for(var v=selNode;v!==G.s&&v>=0;v=S.par[v]){vs.push(v);es.push(S.pe[v]);if(vs.length>G.n)return}
+ vs.push(G.s);vs.reverse();es.reverse();selRL=routeLine(vs,es,function(v){return val(v)})}
+
+/* ================= Ghosts (Konkurrenz-Wege) ================= */
+function chainTo(v,s,extraE,extraFrom){var vs=[],es=[];if(extraE!==undefined){vs.push(v);es.push(extraE);v=extraFrom}
+ for(var c=0;v!==G.s&&v>=0&&c<G.n;c++){vs.push(v);es.push(s.pe[v]);v=s.par[v]}if(v<0)return null;vs.push(G.s);vs.reverse();es.reverse();return {vs:vs,es:es}}
+function chainFrom(v,parArr,peArr){var vs=[],es=[];for(var c=0;v!==G.s&&v>=0&&c<G.n;c++){vs.push(v);es.push(peArr(v));v=parArr(v)}if(v<0)return null;vs.push(G.s);vs.reverse();es.reverse();return {vs:vs,es:es}}
+function spawnGhosts(ev){if(!ghostOn||!ev||viewMode==='mtn')return;var now=performance.now();
+ for(var i=0;i<ev.rel.length;i++){var r=ev.rel[i];if(ghosts.length>=3)break;
+  if(r.kind==='worse'){var ch=chainTo(r.v,S,r.e,ev.u);if(!ch)continue;var gl_=routeLine(ch.vs,ch.es,function(){return 0});
+   ghosts.push({rl:gl_,st:10,t0:now,dur:1500,v:r.v,txt:(r.ng-r.old<(G.crit==='time'?0.5:0.5)?'gleich lang → kein Vorteil':'+'+fDelta(r.ng-r.old)+' → verworfen'),c:'#fb7185'})}
+  else if(r.kind==='better'&&r.oldPe>=0){var u0=r.oldPar,e0=r.oldPe;var ch2=chainTo(r.v,S,e0,u0);if(!ch2)continue;
+   ghosts.push({rl:routeLine(ch2.vs,ch2.es,function(){return 0}),st:11,t0:now,dur:1700,v:r.v,txt:'alt '+fCost(r.old)+' → ersetzt (−'+fDelta(r.old-r.ng)+')',c:'#16a34a'})}}}
+function killGhosts(){ghosts.forEach(function(g){freeRL(g.rl)});ghosts=[];renderLabels()}
+
+/* ================= Alternatives (Warum nicht?) ================= */
+var ALTC=[{st:12,c:'#8b5cf6',n:'Lila'},{st:13,c:'#14b8a6',n:'Türkis'},{st:14,c:'#ec4899',n:'Pink'}];
+function computeAlts(){alts.forEach(function(a){freeRL(a.rl)});alts=[];if(!path||!S||!S.found)return;
+ var used=new Set(path.es),routes=[path];
+ for(var tries=0;tries<6&&alts.length<3;tries++){
+  G.ePen.fill(1);routes.forEach(function(r,ri){r.es.forEach(function(e){G.ePen[e]*=ri===0?1.9:1.5})});
+  var hs=runHidden('astar',1);G.ePen.fill(1);if(!hs.found)break;var p=pathOf(hs);if(!p)break;
+  // recompute real cost without penalties
+  var c=0;p.es.forEach(function(e){c+=costOf(e)});p.cost=c;
+  var shared=0;p.es.forEach(function(e){if(used.has(e))shared+=G.eLen[e]});
+  routes.push(p);p.es.forEach(function(e){used.add(e)});
+  if(shared/p.len>0.85||c<=path.cost*1.0005&&shared/p.len>0.6)continue;
+  if(c>path.cost*1.9)continue;
+  p.why=explain(p);var A=ALTC[alts.length];p.st=A.st;p.color=A.c;p.cname=A.n;alts.push(p)}
+ alts.forEach(buildAltBuf)}
+function explain(p){var C=path.cost,ga=0,i;
+ if(p.cost<C-1e-6)return {kind:'shorter',v:p.vs[p.vs.length-1],txt:'Diese Route ist sogar <b>kürzer</b>! '+(S.alg==='greedy'?'Greedy':'Gewichtetes A*')+' hat sie übersehen, weil die Schätzung h zu stark zählt. Das ist der Preis für die schnellere Suche.'};
+ for(i=0;i<p.vs.length;i++){var v=p.vs[i];if(i>0)ga+=costOf(p.es[i-1]);
+  if(S.st[v]&&S.g[v]<ga-1e-6&&i>0){return {kind:'cheaper',v:v,i:i,txt:'Bis zu Knoten <b>#'+v+'</b> ist diese Route schon <b>'+fDelta(ga-S.g[v])+' länger</b> als der Weg, den die Suche dorthin kannte ('+fCost(ga)+' statt '+fCost(S.g[v])+'). Ab da hat sie diese Route nie weiterverfolgt.'}}
+  var hv=hOf(S,v),f=S.alg==='dijkstra'?ga:ga+hv;
+  if(f>C*1.004+1e-6){return {kind:'bound',v:v,i:i,txt:'Am Knoten <b>#'+v+'</b> gilt schon '+(S.alg==='dijkstra'?'g = '+fCost(ga):'f = g + h = '+fCost(ga)+' + '+fCost(hv)+' = <b>'+fCost(f)+'</b>')+'. Das ist schon mehr als der ganze beste Weg ('+fCost(C)+'), also wurde diese Route gar nicht erst zu Ende gerechnet.'}}}
+ return {kind:'other',v:p.vs[0],txt:'Diese Route ist länger als der beste Weg und wurde deshalb nicht gewählt.'}}
+function buildAltBuf(a){freeRL(a.rl);var cg=[0];for(var i=0;i<a.es.length;i++)cg.push(cg[i]+costOf(a.es[i]));
+ a.rl=routeLine(a.vs,a.es,function(v,i){var hv=S?hOf(S,v):0;return hMode==='g'?cg[i]:hMode==='h'?hv:cg[i]+hv})}
+function renderAlts(){var box=$('#altBox'),L=$('#altList');if(!alts.length||!path){box.style.display='none';return}box.style.display='';
+ var h='<div class="alt" style="cursor:default"><i class="sw" style="background:#dc2626"></i><div><b>Gewählt: '+fCost(path.cost)+'</b>'+(G.crit==='time'?' ('+fDist(path.len)+')':'')+'<br><span class="muted">'+(S.alg==='astar'&&W===1||S.alg==='dijkstra'?'Der kürzeste mögliche Weg.':'Der von '+algName()+' gefundene Weg.')+'</span></div></div>';
+ alts.forEach(function(a,i){var d=a.cost-path.cost;h+='<div class="alt" data-i="'+i+'"><i class="sw" style="background:'+a.color+'"></i><div><b>'+a.cname+': '+fCost(a.cost)+'</b> <span class="muted">('+(d>=0?'+':'−')+fDelta(Math.abs(d))+', '+(d>=0?'+':'−')+nf(Math.abs(d)/path.cost*100,0)+' %)</span><br>'+a.why.txt+'</div></div>'});
+ L.innerHTML=h;$$('#altList .alt[data-i]').forEach(function(el){el.onclick=function(){var a=alts[+el.dataset.i];focusVertex(a.why.v);flashAlt=+el.dataset.i;flashT=performance.now();dirty=true}})}
+var flashAlt=-1,flashT=0;
+function focusVertex(v){if(v<0)return;flyTo({x:G.x[v]/O.k+O.x,y:G.y[v]/O.k+O.y,zoom:Math.max(cam.zoom,16)},700)}
+
+/* ================= Search control ================= */
+function algName(){return alg==='dijkstra'?'Dijkstra':alg==='greedy'?'Greedy':(W===1?'A*':'A* (w = '+nf(W,1)+')')}
+function clearSearchVis(){if(!G)return;var i;
+ for(i=0;i<G.vcount;i++)if(G.eSt[i]!==3)G.eSt[i]=0;G.dE=[0,G.vcount];
+ for(i=0;i<G.n;i++){if(G.nSt[i]!==7)G.nSt[i]=0;G.nZ[i]=0}G.dN=[0,G.n];G.dZ=[0,G.n];G.treeN=0;G.treeUp=0;
+ if(path){freeRL(path.rl);path=null}alts.forEach(function(a){freeRL(a.rl)});alts=[];freeRL(selRL);selRL=null;selNode=-1;killGhosts();stopCar();$('#info').style.display='none';renderAlts()}
+function resetSearch(){S=null;run.on=false;run.paused=false;clearSearchVis();updUI();renderQueue();$('#narr').innerHTML='<span class="muted">Suche zurückgesetzt. Starte sie neu, um die Änderung zu sehen.</span>';dirty=true}
+function startSearch(paused){if(!G)return;finishReveal();clearSearchVis();S=newSearch(alg,W);markN(G.s,1);run.on=true;run.paused=!!paused;run.acc=0;run.lastUI=0;
+ if(viewMode==='mtn')rebuildHeights();updUI();renderQueue();dirty=true}
+function applyStep(ev,show){if(!ev){onDone();return}
+ var u=ev.u;markN(u,2);if(S.pe[u]>=0)markE(S.pe[u],1);
+ for(var i=0;i<ev.rel.length;i++){var r=ev.rel[i];if(r.kind==='new'||r.kind==='better'){markN(r.v,1);if(G.eSt[G.eV0[r.e]]!==1)markE(r.e,4);setZ(r.v,val(r.v))}}
+ setZ(u,val(u));treeAdd(u);
+ if(show)spawnGhosts(ev);
+ if(S.done)onDone()}
+function onDone(){run.on=false;
+ if(S.found){path=pathOf(S);buildPathBuf();computeAlts();renderAlts();
+  var txt='Ziel erreicht! '+algName()+' hat <b>'+S.exp+'</b> von '+G.n+' Knoten abgearbeitet.';toast('Ziel erreicht: '+fCost(path.cost));narrateDone()}
+ else{$('#narr').innerHTML='<b>Kein Weg gefunden.</b> Start und Ziel sind in diesem Straßennetz nicht verbunden (z. B. wegen Einbahnstraßen oder Sperrungen).';toast('Kein Weg gefunden')}
+ updUI();updLive();dirty=true}
+function narrateDone(){var p=path,h='<b>Fertig!</b> Der Zielknoten wurde aus der Warteschlange genommen. Damit steht fest: Kein anderer Weg kann kürzer sein'+(S.alg==='astar'&&W===1||S.alg==='dijkstra'?'':' <i>(bei '+algName()+' leider nicht garantiert)</i>')+'.<ul>'+
+ '<li>Weg: <b>'+fDist(p.len)+'</b>'+(G.crit==='time'?' · Fahrzeit <b>'+fTime(p.time)+'</b>':'')+' · '+(p.vs.length-1)+' Kanten</li>'+
+ (p.cost>(G.crit==='time'?p.time:p.len)*1.001?'<li>Kosten mit Stau: <b>'+fCost(p.cost)+'</b></li>':'')+
+ '<li>'+S.exp+' Knoten abgearbeitet ('+nf(S.exp/G.n*100,0)+' % des Graphen)</li></ul>'+(alts.length?'<span class="muted">Unten bei „Warum nicht diese Wege?“ siehst du, warum die Alternativen verloren haben.</span>':'');
+ $('#narr').innerHTML=h}
+function narrate(ev){if(!ev)return;var s=S,u=ev.u,f;
+ if(s.alg==='dijkstra')f='kleinste Strecke g = <b>'+fCost(ev.g)+'</b>';
+ else if(s.alg==='greedy')f='kleinste Schätzung h = <b>'+fCost(ev.h)+'</b>';
+ else f='kleinste f = g + '+(s.w!==1?nf(s.w,1)+'·':'')+'h = '+fCost(ev.g)+' + '+(s.w!==1?nf(s.w,1)+'·':'')+fCost(ev.h)+' = <b>'+fCost(ev.k)+'</b>';
+ var h='Knoten <b>#'+u+'</b> hat die '+f+'. Er wird abgearbeitet, sein Weg steht damit fest.';
+ if(ev.goal){h+=' <b>Das ist das Ziel!</b>';$('#narr').innerHTML=h;return}
+ if(ev.rel.length){h+='<ul>';ev.rel.slice(0,6).forEach(function(r){
+  if(r.kind==='new')h+='<li><span class="tag t-new">neu</span> #'+r.v+' kommt in die Warteschlange, g = '+fCost(r.ng)+'</li>';
+  else if(r.kind==='better')h+='<li><span class="tag t-better">besser</span> #'+r.v+': kürzerer Weg gefunden, '+fCost(r.old)+' → <b>'+fCost(r.ng)+'</b></li>';
+  else if(r.kind==='worse')h+='<li><span class="tag t-worse">verworfen</span> #'+r.v+' über #'+u+': '+fCost(r.ng)+', schon bekannt: '+fCost(r.old)+' (+'+fDelta(r.ng-r.old)+')</li>';
+  else h+='<li><span class="tag t-done">erledigt</span> #'+r.v+' ist schon abgearbeitet</li>'});
+  if(ev.rel.length>6)h+='<li>…</li>';h+='</ul>'}else h+=' Keine weiterführenden Kanten (Sackgasse).';
+ $('#narr').innerHTML=h}
+function stepsPerSec(){var s=+$('#speed').value;return 1.2*Math.pow(10,s/23)}
+function speedLabel(){var v=stepsPerSec();$('#speedVal').textContent=(v<10?nf(v,1):Math.round(v).toLocaleString('de-DE'))+'/s'}
+function tickSearch(dt){if(!run.on||run.paused||!S||S.done)return;var sps=stepsPerSec();run.acc+=dt*sps/1000;var n=Math.floor(run.acc);if(n<1)return;run.acc-=n;
+ var show=sps<40,last=null;for(var i=0;i<n&&!S.done;i++){var ev=step(S,show||i===n-1);last=ev;applyStep(ev,show);if(!ev)break}
+ if(last&&!S.done)S.lastShown=last;dirty=true}
+
+/* ================= Rendering ================= */
+var LT=LINE_P,PT=PT_P;
+function lineUniforms(zs,alpha,baseA,wmul){gl.useProgram(LT.p);gl.uniformMatrix4fv(LT.u.u_mvp,false,new Float32Array(view.mvp));gl.uniform2f(LT.u.u_res,cv.width,cv.height);
+ gl.uniform1f(LT.u.u_dpr,dpr);gl.uniform1f(LT.u.u_dark,DARK?1:0);gl.uniform1f(LT.u.u_baseA,baseA);gl.uniform1f(LT.u.u_zs,zs);gl.uniform1f(LT.u.u_alpha,alpha);gl.uniform1f(LT.u.u_wmul,wmul||1)}
+function drawLineBuf(buf,n,stBuf,stC,jamBuf){if(!n)return;resetAttrs();arr(LT.a.a_pos,buf,3,28,0);arr(LT.a.a_oth,buf,3,28,12);arr(LT.a.a_side,buf,1,28,24);
+ if(stBuf)arr(LT.a.a_state,stBuf,1);else cst(LT.a.a_state,stC);if(jamBuf)arr(LT.a.a_jam,jamBuf,1);else cst(LT.a.a_jam,1);gl.drawArrays(gl.TRIANGLES,0,n)}
+function ptUniforms(zs,lift,alpha){gl.useProgram(PT.p);gl.uniformMatrix4fv(PT.u.u_mvp,false,new Float32Array(view.mvp));gl.uniform1f(PT.u.u_dpr,dpr);gl.uniform1f(PT.u.u_lift,lift);
+ gl.uniform1f(PT.u.u_zs,zs);gl.uniform1f(PT.u.u_idle,clamp((cam.zoom-13.2)*1.6,0,4.2));gl.uniform1f(PT.u.u_dark,DARK?1:0);gl.uniform1f(PT.u.u_alpha,alpha===undefined?1:alpha)}
+function drawJoins(r,stC,zs){resetAttrs();arr(PT.a.a_pos,r.jbuf,2,16,0);arr(PT.a.a_z,r.jbuf,1,16,8);cst(PT.a.a_state,stC);gl.drawArrays(gl.POINTS,0,r.jn)}
+function drawRoute(r,st,zs,casing,alpha){if(!r)return;var lift=zs>0?1:0;
+ if(casing){lineUniforms(zs,alpha,1);drawLineBuf(r.buf,r.n,null,7);ptUniforms(zs,lift,alpha);drawJoins(r,9)}
+ lineUniforms(zs,alpha,1);drawLineBuf(r.buf,r.n,null,st);if(st===2){ptUniforms(zs,lift,alpha);drawJoins(r,8)}}
+var mkBufS=gl.createBuffer();
+function render(){
+ frameNo++;camMatrices();flush();
+ var bg=DARK?[0.055,0.063,0.082]:[0.957,0.961,0.973];gl.viewport(0,0,cv.width,cv.height);gl.clearColor(bg[0],bg[1],bg[2],1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+ var mtn=viewMode==='mtn';
+ drawTiles(mtn?0.5:(G?0.18:0.04));
+ if(blds&&viewMode!=='2d'&&blds.n){gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.useProgram(BLD_P.p);resetAttrs();arr(BLD_P.a.a_pos,blds.buf,3,16,0);arr(BLD_P.a.a_shade,blds.buf,1,16,12);
+  gl.uniformMatrix4fv(BLD_P.u.u_mvp,false,new Float32Array(view.mvp));var bc=DARK?[0.34,0.37,0.43]:[0.87,0.86,0.84];gl.uniform3f(BLD_P.u.u_col,bc[0],bc[1],bc[2]);gl.drawArrays(gl.TRIANGLES,0,blds.n);gl.disable(gl.DEPTH_TEST)}
+ if(G){var zs=mtn?zScale():0;
+  lineUniforms(0,1,mtn?0.35:0.75);drawLineBuf(G.edgeBuf,G.vcount,mtn?null:G.eStBuf,mtn?0:0,G.eJamBuf);
+  if(mtn&&G.treeN){lineUniforms(zs,1,1,0.85);drawLineBuf(G.treeBuf,G.treeN,null,1)}
+  var now=performance.now();
+  for(var gi=0;gi<ghosts.length;gi++){var gh=ghosts[gi],a=1-(now-gh.t0)/gh.dur;if(a<=0)continue;a=Math.min(1,a*2.2);lineUniforms(0,a,1);drawLineBuf(gh.rl.buf,gh.rl.n,null,gh.st)}
+  if(altOn&&path)alts.forEach(function(al,i){var aa=0.85;if(flashAlt===i){var k=(now-flashT)/1600;if(k<1){aa=0.5+0.5*Math.abs(Math.cos(k*PI*3));dirty=true}else flashAlt=-1}
+   lineUniforms(zs,aa,1,flashAlt===i?1.4:1);drawLineBuf(al.rl.buf,al.rl.n,null,al.st)});
+  if(path)drawRoute(path.rl,2,zs,true,1);
+  if(selRL)drawRoute(selRL,6,zs,false,0.95);
+  ptUniforms(zs,mtn?1:0,1);resetAttrs();arr(PT.a.a_pos,G.nPosBuf,2);arr(PT.a.a_z,G.nZBuf,1);arr(PT.a.a_state,G.nStBuf,1);gl.drawArrays(gl.POINTS,0,G.n);
+  var mk=[];function m(v,st){mk.push(G.x[v],G.y[v],G.nZ[v],st)}
+  if(S&&S.last&&!S.done)m(S.last.u,3);if(selNode>=0)m(selNode,6);m(G.s,4);m(G.t,5);
+  alts.forEach(function(al){if(altOn&&al.why&&al.why.v>=0&&al.why.kind!=='other')m(al.why.v,10)});
+  gl.bindBuffer(gl.ARRAY_BUFFER,mkBufS);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(mk),gl.DYNAMIC_DRAW);ptUniforms(zs,mtn?1:0,1);resetAttrs();
+  arr(PT.a.a_pos,mkBufS,2,16,0);arr(PT.a.a_z,mkBufS,1,16,8);arr(PT.a.a_state,mkBufS,1,16,12);gl.drawArrays(gl.POINTS,0,mk.length/4)}
+ placeOverlay()}
+
+/* ================= HTML overlay ================= */
+function placeEl(el,x,y,z){var p=project(x,y,z||0);if(!p||p[0]<-50||p[1]<-50||p[0]>view.w+50||p[1]>view.h+50){el.style.display='none';return null}el.style.display='';el.style.transform='translate('+p[0].toFixed(1)+'px,'+p[1].toFixed(1)+'px)';return p}
+function pinPos(i){var zs=viewMode==='mtn'?zScale():0;if(G){var v=i===0?G.s:G.t;return [G.x[v],G.y[v],G.nZ[v]*zs]}if(pts[i]){var l=toLocal(pts[i].lat,pts[i].lon);return [l[0],l[1],0]}return null}
+var labelEls=[];
+function renderLabels(){var box=$('#labels'),want=[],now=performance.now();
+ ghosts=ghosts.filter(function(g){if(now-g.t0>g.dur){freeRL(g.rl);return false}return true});
+ ghosts.forEach(function(g){want.push({v:g.v,txt:g.txt,c:g.c,a:clamp((1-(now-g.t0)/g.dur)*2,0,1)})});
+ if(altOn&&path)alts.forEach(function(al){if(al.why&&al.why.kind!=='other'&&al.why.kind!=='shorter')want.push({v:al.why.v,txt:al.cname+': hier aussortiert',c:al.color,a:1})});
+ while(labelEls.length<want.length){var d=document.createElement('div');d.className='lbl';box.appendChild(d);labelEls.push(d)}
+ var zs=viewMode==='mtn'?zScale():0;
+ for(var i=0;i<labelEls.length;i++){var el=labelEls[i],w=want[i];if(!w){el.style.display='none';continue}
+  if(el._t!==w.txt){el.innerHTML=w.txt;el._t=w.txt}el.style.setProperty('--c',w.c);el.style.opacity=w.a;
+  var p=project(G.x[w.v],G.y[w.v],G.nZ[w.v]*zs);if(!p){el.style.display='none';continue}el.style.display='';el.style.left=p[0]+'px';el.style.top=p[1]+'px';el.style.transform='translate(-50%,-135%)'}}
+function placeOverlay(){[$('#pinS'),$('#pinT')].forEach(function(el,i){var p=pinPos(i);if(!p){el.style.display='none';return}var q=placeEl(el,p[0],p[1],p[2]);if(q)el.style.transform='translate('+q[0]+'px,'+q[1]+'px) translate(-50%,-100%) translateY(-7px)'});
+ if(G)renderLabels();
+ var car=$('#car');if(carAnim){var c=carAnim.cur;var q=project(c[0],c[1],c[2]);if(q){car.style.display='block';var q2=project(c[0]+Math.sin(c[3]),c[1]+Math.cos(c[3]),c[2]);var ang=q2?Math.atan2(q2[0]-q[0],-(q2[1]-q[1])):0;
+  car.style.transform='translate('+q[0]+'px,'+q[1]+'px) rotate('+ang+'rad)'}else car.style.display='none'}else car.style.display='none';
+ $('#compass svg').style.transform='rotate('+(-cam.bearing)+'deg)'}
+
+/* ================= Main loop ================= */
+var lastT=performance.now();
+function loop(now){requestAnimationFrame(loop);var dt=Math.min(100,now-lastT);lastT=now;
+ stepCamAnim(now);
+ if(reveal)stepReveal(now);
+ if(run.on&&!run.paused){tickSearch(dt);if(now-(run.lastUI||0)>140){run.lastUI=now;updLive()}}
+ if(carAnim)stepCar(now);
+ if(viewMode==='mtn'&&$('#autoRot').checked&&!pointers.size&&!camAnim){cam.bearing+=dt*0.006;dirty=true}
+ if(ghosts.length||(altOn&&flashAlt>=0))dirty=true;
+ if(dirty||inflight){dirty=false;render()}}
+requestAnimationFrame(loop);
+
+/* ================= Graph reveal animation ================= */
+function startReveal(){var cx=(G.x[G.s]+G.x[G.t])/2,cy=(G.y[G.s]+G.y[G.t])/2,eo=[],no=[],i;
+ for(i=0;i<G.m;i++){var f=G.ePts[i];eo.push([Math.hypot(f[0]-cx,f[1]-cy),i])}for(i=0;i<G.n;i++)no.push([Math.hypot(G.x[i]-cx,G.y[i]-cy),i]);
+ eo.sort(function(a,b){return a[0]-b[0]});no.sort(function(a,b){return a[0]-b[0]});reveal={eo:eo,no:no,ie:0,iN:0,t0:performance.now(),d:1600}}
+function stepReveal(now){var r=reveal,k=clamp((now-r.t0)/r.d,0,1),ne=Math.floor(k*r.eo.length),nn=Math.floor(k*r.no.length);
+ for(;r.ie<ne;r.ie++)markE(r.eo[r.ie][1],0);for(;r.iN<nn;r.iN++)markN(r.no[r.iN][1],0);dirty=true;if(k>=1)reveal=null}
+function finishReveal(){if(!reveal)return;reveal.t0=-1e9;stepReveal(performance.now())}
+
+/* ================= Car animation ================= */
+function startCar(){if(!path)return;var poly=[],zs=viewMode==='mtn'?zScale():0,i;
+ for(i=0;i<path.es.length;i++){var pl=edgePolyFrom(path.es[i],path.vs[i]),za=G.nZ[path.vs[i]],zb=G.nZ[path.vs[i+1]];for(var j=(i?1:0);j<pl.length;j++)poly.push([pl[j][0],pl[j][1],lerp(za,zb,j/(pl.length-1))])}
+ var cum=[0];for(i=1;i<poly.length;i++)cum.push(cum[i-1]+Math.hypot(poly[i][0]-poly[i-1][0],poly[i][1]-poly[i-1][1]));
+ var L=cum[cum.length-1];carAnim={poly:poly,cum:cum,L:L,t0:performance.now(),d:clamp(L/180,7,20)*1000,cur:[poly[0][0],poly[0][1],0,0],follow:viewMode!=='2d'};
+ if(viewMode==='2d'){var b=bboxOf(path.vs);flyTo(fitLocal(b[0],b[1],b[2],b[3]),700)}else flyTo({zoom:Math.max(16.3,cam.zoom),pitch:62},800);
+ updUI()}
+function stopCar(){carAnim=null;updUI()}
+function stepCar(now){var c=carAnim,k=clamp((now-c.t0)/c.d,0,1),e=0.5-0.5*Math.cos(PI*k),d=e*c.L,i=1;
+ while(i<c.cum.length-1&&c.cum[i]<d)i++;var a=c.poly[i-1],b=c.poly[i],seg=c.cum[i]-c.cum[i-1],t=seg?(d-c.cum[i-1])/seg:0;
+ var zs=viewMode==='mtn'?zScale():0,hd=Math.atan2(b[0]-a[0],b[1]-a[1]);c.cur=[lerp(a[0],b[0],t),lerp(a[1],b[1],t),lerp(a[2],b[2],t)*zs,hd];
+ if(c.follow&&!pointers.size&&!camAnim){cam.x=c.cur[0]/O.k+O.x;cam.y=c.cur[1]/O.k+O.y;var tb=hd*180/PI,db=((tb-cam.bearing)%360+540)%360-180;cam.bearing+=db*0.06}
+ var frac=d/c.L;$('#ctaText').innerHTML='🚗 Unterwegs: <b>'+fDist(path.len*frac)+'</b> von '+fDist(path.len)+(G.crit==='time'?' · '+fTime(path.time*frac):'');
+ dirty=true;if(k>=1){carAnim=null;setTimeout(updUI,600)}}
+function bboxOf(vs){var x0=1e18,y0=1e18,x1=-1e18,y1=-1e18;vs.forEach(function(v){x0=Math.min(x0,G.x[v]);x1=Math.max(x1,G.x[v]);y0=Math.min(y0,G.y[v]);y1=Math.max(y1,G.y[v])});return [x0,y0,x1,y1]}
+
+/* ================= Buildings ================= */
+function earcut(p){var n=p.length,idx=[],tris=[],i;for(i=0;i<n;i++)idx.push(i);var guard=0;
+ function cr(a,b,c){return (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])}
+ function inT(q,a,b,c){return cr(a,b,q)>=0&&cr(b,c,q)>=0&&cr(c,a,q)>=0}
+ while(idx.length>3&&guard++<n*3){var ear=false;for(i=0;i<idx.length;i++){var ia=idx[(i+idx.length-1)%idx.length],ib=idx[i],ic=idx[(i+1)%idx.length];
+   if(cr(p[ia],p[ib],p[ic])<=1e-9)continue;var ok=true;for(var j=0;j<idx.length;j++){var q=idx[j];if(q===ia||q===ib||q===ic)continue;if(inT(p[q],p[ia],p[ib],p[ic])){ok=false;break}}
+   if(!ok)continue;tris.push(ia,ib,ic);idx.splice(i,1);ear=true;break}if(!ear)break}
+ if(idx.length===3)tris.push(idx[0],idx[1],idx[2]);else for(i=1;i+1<idx.length;i++)tris.push(idx[0],idx[i],idx[i+1]);return tris}
+function loadBuildings(){var W_=view.w,H_=view.h,c=ground(W_/2,H_/2);if(!c)return;var R_=Math.min(900,Math.max(250,view.mpp*Math.max(W_,H_)*0.8));
+ var a=localLL(c[0]-R_,c[1]-R_),b=localLL(c[0]+R_,c[1]+R_);
+ var q='[out:json][timeout:25];way["building"]('+a.lat.toFixed(6)+','+a.lon.toFixed(6)+','+b.lat.toFixed(6)+','+b.lon.toFixed(6)+');out geom qt 12000;';
+ loading(true,'Lade 3D-Gebäude …');
+ overpass(q,25000).then(function(d){loading(false);buildBlds(d.elements||[]);if(viewMode==='2d')setView('3d');toast((blds?blds.count:0)+' Gebäude geladen')})
+ .catch(function(){loading(false);toast('Gebäude konnten nicht geladen werden (OpenStreetMap nicht erreichbar).');$('#bldBtn').classList.remove('on')})}
+function buildBlds(els){var out=[],cnt=0,L=[0.55,0.83];
+ els.forEach(function(w){var gm=w.geometry;if(!gm||gm.length<4)return;var t=w.tags||{},h=parseFloat(t.height);if(!(h>0)){var lv=parseFloat(t['building:levels']);h=lv>0?lv*3.1+1:9}h=Math.min(h,250);
+  var p=gm.map(function(g){return toLocal(g.lat,g.lon)});if(p.length>1&&Math.abs(p[0][0]-p[p.length-1][0])<1e-6&&Math.abs(p[0][1]-p[p.length-1][1])<1e-6)p.pop();if(p.length<3||p.length>80)return;
+  var ar=0,i;for(i=0;i<p.length;i++){var j=(i+1)%p.length;ar+=p[i][0]*p[j][1]-p[j][0]*p[i][1]}if(ar<0)p.reverse();
+  for(i=0;i<p.length;i++){var A=p[i],B=p[(i+1)%p.length],dx=B[0]-A[0],dy=B[1]-A[1],l=Math.hypot(dx,dy)||1,nx=dy/l,ny=-dx/l,s=0.68+0.32*Math.max(0,nx*L[0]+ny*L[1]);
+   out.push(A[0],A[1],0,s,B[0],B[1],0,s,B[0],B[1],h,s,A[0],A[1],0,s,B[0],B[1],h,s,A[0],A[1],h,s)}
+  var tr=earcut(p);for(i=0;i<tr.length;i++)out.push(p[tr[i]][0],p[tr[i]][1],h,1.04);cnt++});
+ if(blds)gl.deleteBuffer(blds.buf);blds={buf:mkBuf(new Float32Array(out)),n:out.length/4,count:cnt,els:els};dirty=true}
+
+/* ================= Input ================= */
+var pointers=new Map(),gest=null;
+function rel(e){var r=cv.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]}
+function panBy(px,py,x,y){var a=ground(px,py),b=ground(x,y);if(!a||!b)return;cam.x-=(b[0]-a[0])/O.k;cam.y-=(b[1]-a[1])/O.k;camMatrices()}
+function zoomAround(sx,sy,dz){var a=ground(sx,sy);cam.zoom=clamp(cam.zoom+dz,3,19.5);camMatrices();var b=ground(sx,sy);if(a&&b){cam.x+=(a[0]-b[0])/O.k;cam.y+=(a[1]-b[1])/O.k;camMatrices()}dirty=true}
+function pdown(id,x,y,btn){camAnim=null;pointers.set(id,{x:x,y:y,x0:x,y0:y,t:performance.now()});
+ if(pointers.size===1)gest={type:(btn===2||btn==='ctrl')?'rot':'pan',moved:false,lastPaint:0};else if(pointers.size===2){gest={type:'pinch',moved:true};twoInit()}}
+function twoInit(){var a=Array.from(pointers.values());gest.d=Math.hypot(a[1].x-a[0].x,a[1].y-a[0].y);gest.ang=Math.atan2(a[1].y-a[0].y,a[1].x-a[0].x);gest.mx=(a[0].x+a[1].x)/2;gest.my=(a[0].y+a[1].y)/2;gest.pmy=gest.my}
+function pmove(id,x,y){var p=pointers.get(id);if(!p||!gest)return;var px=p.x,py=p.y;p.x=x;p.y=y;
+ if(pointers.size===1){if(!gest.moved&&Math.hypot(x-p.x0,y-p.y0)>6)gest.moved=true;if(!gest.moved)return;
+  if(gest.type==='pan'){if(tool==='jam'&&G){var now=performance.now();if(now-gest.lastPaint>40){gest.lastPaint=now;paintJam(x,y,true)}return}panBy(px,py,x,y)}
+  else{cam.bearing-=(x-px)*0.35;cam.pitch=clamp(cam.pitch-(y-py)*0.3,0,65)}dirty=true}
+ else if(pointers.size===2){var a=Array.from(pointers.values()),d=Math.hypot(a[1].x-a[0].x,a[1].y-a[0].y),ang=Math.atan2(a[1].y-a[0].y,a[1].x-a[0].x),mx=(a[0].x+a[1].x)/2,my=(a[0].y+a[1].y)/2;
+  if(gest.d>0){zoomAround(mx,my,Math.log(d/gest.d)/Math.LN2)}var da=ang-gest.ang;if(da>PI)da-=2*PI;if(da<-PI)da+=2*PI;cam.bearing-=da*180/PI;
+  panBy(gest.mx,gest.my,mx,my);gest.d=d;gest.ang=ang;gest.mx=mx;gest.my=my;dirty=true}}
+function pup(id,x,y){var p=pointers.get(id);pointers.delete(id);if(!p)return;
+ if(pointers.size===0){if(gest&&!gest.moved&&performance.now()-p.t<600)onTap(x,y);if(gest&&tool==='jam'&&gest.moved&&G)jamDone();gest=null}
+ else if(pointers.size===1){gest={type:'pan',moved:true}}}
+if(window.PointerEvent){
+ cv.addEventListener('pointerdown',function(e){var q=rel(e);try{cv.setPointerCapture(e.pointerId)}catch(_){ }pdown(e.pointerId,q[0],q[1],e.button===2||e.ctrlKey?2:0);e.preventDefault()});
+ cv.addEventListener('pointermove',function(e){var q=rel(e);pmove(e.pointerId,q[0],q[1])});
+ cv.addEventListener('pointerup',function(e){var q=rel(e);pup(e.pointerId,q[0],q[1])});
+ cv.addEventListener('pointercancel',function(e){pointers.delete(e.pointerId);if(!pointers.size)gest=null});
+}else{
+ cv.addEventListener('touchstart',function(e){e.preventDefault();Array.prototype.forEach.call(e.changedTouches,function(t){var q=rel(t);pdown(t.identifier,q[0],q[1],0)})},{passive:false});
+ cv.addEventListener('touchmove',function(e){e.preventDefault();Array.prototype.forEach.call(e.changedTouches,function(t){var q=rel(t);pmove(t.identifier,q[0],q[1])})},{passive:false});
+ cv.addEventListener('touchend',function(e){Array.prototype.forEach.call(e.changedTouches,function(t){var q=rel(t);pup(t.identifier,q[0],q[1])})});
+ cv.addEventListener('mousedown',function(e){var q=rel(e);pdown('m',q[0],q[1],e.button===2||e.ctrlKey?2:0)});
+ window.addEventListener('mousemove',function(e){if(pointers.has('m')){var q=rel(e);pmove('m',q[0],q[1])}});
+ window.addEventListener('mouseup',function(e){if(pointers.has('m')){var q=rel(e);pup('m',q[0],q[1])}});
 }
+cv.addEventListener('contextmenu',function(e){e.preventDefault()});
+cv.addEventListener('wheel',function(e){e.preventDefault();var q=rel(e),d=e.deltaY*(e.deltaMode===1?33:e.deltaMode===2?400:1);zoomAround(q[0],q[1],-d*0.0022)},{passive:false});
+document.addEventListener('gesturestart',function(e){e.preventDefault()});
 
-function buildGraph(els){
-  const nodes = new Map(), ways = [];
-  els.forEach(x => { if(x.type==='node') nodes.set(x.id,{id:x.id,lat:x.lat,lon:x.lon,adj:[]}); else if(x.type==='way') ways.push(x.nodes); });
-  let edges = 0; const elist = [];
-  const lines = [];
-  ways.forEach(nd => {
-    const line=[];
-    for(let i=0;i<nd.length;i++){
-      const u=nodes.get(nd[i]); if(!u) continue;
-      line.push([u.lat,u.lon]);
-      if(i>0){ const v=nodes.get(nd[i-1]); if(!v) continue; const w=hav(u,v), ed={a:u,b:v,base:w,f:1}; u.adj.push([v,w,ed]); v.adj.push([u,w,ed]); elist.push(ed); edges++; }
-    }
-    lines.push(line);
-  });
-  const used=[...nodes.values()].filter(n=>n.adj.length);
-  graph={nodes:used, edges, elist};
-  gLayer.clearLayers(); jamLayer.clearLayers();
-  lines.forEach(l=>L.polyline(l,{color:'#9ca3af',weight:1.5,renderer:canvas,interactive:false}).addTo(gLayer));
-  if(used.length<6000) used.forEach(n=>L.circleMarker([n.lat,n.lon],{radius:2,color:'#6b7280',weight:0,fillOpacity:.9,renderer:canvas,interactive:false}).addTo(gLayer));
-  const near = p => used.reduce((best,n)=>{const d=hav({lat:p.lat,lon:p.lng},n);return d<best.d?{d,n}:best},{d:Infinity}).n;
-  $('tool').value='paint'; graph.start=near(pts[0]); graph.goal=near(pts[1]);
-  [graph.start,graph.goal].forEach((n,i)=>L.circleMarker([n.lat,n.lon],{radius:7,color:i?'#dc2626':'#16a34a',fillOpacity:1,renderer:canvas,interactive:false}).addTo(gLayer));
-  say(`Graph: <b>${used.length}</b> Knoten, <b>${edges}</b> Kanten (als ungerichtet behandelt). Start/Ziel wurden auf den nächsten Knoten gesetzt. Tippe auf die Karte, um einen <b>Stau</b> zu malen (Kante wird teurer).`);
-  $('bRun').disabled=false;
-}
+function onTap(x,y){var g=ground(x,y);if(!g)return;
+ if(tool==='jam'&&G){paintJam(x,y,false);jamDone();return}
+ if(tool==='info'&&G){pickNode(x,y);return}
+ var ll=localLL(g[0],g[1]);
+ if(!G){if(pts.length>=2)pts=[];pts.push(ll);updUI();dirty=true;return}
+ // graph exists: move nearest of start/goal
+ var b=G.bbox;if(ll.lat<b.s||ll.lat>b.n||ll.lon<b.w||ll.lon>b.e){toast('Außerhalb des geladenen Straßennetzes. Tippe auf „Neu“, um neue Punkte zu setzen.');return}
+ var v=nearestVertex(g[0],g[1]);var ps=project(G.x[G.s],G.y[G.s],0),pt=project(G.x[G.t],G.y[G.t],0);
+ var ds=ps?Math.hypot(ps[0]-x,ps[1]-y):1e9,dt=pt?Math.hypot(pt[0]-x,pt[1]-y):1e9;
+ if(ds<dt){if(v===G.t)return;G.s=v;pts[0]=ll;toast('Start verschoben')}else{if(v===G.s)return;G.t=v;pts[1]=ll;toast('Ziel verschoben')}
+ G.D=hav(G.lat[G.s],G.lon[G.s],G.lat[G.t],G.lon[G.t]);resetSearch()}
+function nearestVertex(x,y){var b=-1,bd=1e18;for(var i=0;i<G.n;i++){var d=(G.x[i]-x)*(G.x[i]-x)+(G.y[i]-y)*(G.y[i]-y);if(d<bd){bd=d;b=i}}return b}
+function pickNode(x,y){var zs=viewMode==='mtn'?zScale():0,b=-1,bd=900;for(var i=0;i<G.n;i++){if(G.nSt[i]===7)continue;var p=project(G.x[i],G.y[i],G.nZ[i]*zs);if(!p)continue;var d=(p[0]-x)*(p[0]-x)+(p[1]-y)*(p[1]-y);if(d<bd){bd=d;b=i}}
+ if(b<0){toast('Tippe genauer auf einen Knoten (Kreuzung).');return}selNode=b;buildSelBuf();showInfo();dirty=true}
+function showInfo(){var v=selNode,el=$('#info');if(v<0){el.style.display='none';return}el.style.display='';
+ var st=!S||!S.st[v]?'noch nicht erreicht':S.st[v]===1?'in der Warteschlange':'abgearbeitet (Weg steht fest)';
+ var h='<h3>Knoten #'+v+(v===G.s?' · Start':v===G.t?' · Ziel':'')+'</h3><p class="muted">Kreuzung mit '+G.deg[v]+' Straßenabschnitt'+(G.deg[v]===1?'':'en')+'</p><p>Status: <b>'+st+'</b></p>';
+ var hv=S?hOf(S,v):(G.crit==='time'?hav(G.lat[v],G.lon[v],G.lat[G.t],G.lon[G.t])/G.vmax:hav(G.lat[v],G.lon[v],G.lat[G.t],G.lon[G.t]));
+ if(S&&S.g[v]<Infinity)h+='<div class="formula" style="font-size:15px">g = '+fCost(S.g[v])+' &nbsp; h = '+fCost(hv)+'<br><b>f = g + h = '+fCost(S.g[v]+hv)+'</b><small>Cyan: der bisher beste bekannte Weg vom Start hierher</small></div>';
+ else h+='<p>h (Luftlinie zum Ziel) = <b>'+fCost(hv)+'</b>. Ein g gibt es erst, wenn die Suche diesen Knoten erreicht.</p>';
+ el.innerHTML=h}
 
-function drawJam(){
-  jamLayer.clearLayers();
-  graph.elist.forEach(ed=>{ if(ed.f>1) L.polyline([[ed.a.lat,ed.a.lon],[ed.b.lat,ed.b.lon]],{color:'#a21caf',weight:ed.f>=1000?7:5,opacity:ed.f>=1000?1:.75,renderer:canvas,interactive:false}).addTo(jamLayer); });
-}
-function jam(ll){
-  const tool=$('tool').value;
-  if(tool==='off') return say('Wähle oben „Stau malen“, dann tippe auf die Karte.');
-  const R=+$('rad').value, f=tool==='paint'?+$('factor').value:1; let c=0;
-  graph.elist.forEach(ed=>{ const m={lat:(ed.a.lat+ed.b.lat)/2,lon:(ed.a.lon+ed.b.lon)/2}; if(hav(m,{lat:ll.lat,lon:ll.lng})<=R){ ed.f=f; c++; } });
-  drawJam();
-  const ring=L.circle(ll,{radius:R,color:'#a21caf',weight:1,fillOpacity:.08,interactive:false}).addTo(jamLayer);
-  setTimeout(()=>ring.remove(),700);
-  say(c+' Kanten '+(tool==='paint'?'mit Stau ×'+f+' belegt':'vom Stau befreit')+'. Starte A* (erneut), um die neue Route zu sehen.');
-}
-$('bJam').onclick=()=>{ if(!graph) return; graph.elist.forEach(e=>e.f=1); drawJam(); say('Alle Staus entfernt.'); };
+/* ================= Jam ================= */
+function paintJam(x,y,drag){if(!G)return;var g=ground(x,y);if(!g)return;var Rr=+$('#jamR').value,f=+$('#jamF').value,c=0,R2=Rr*Rr;
+ for(var k=0;k<G.m;k++){var p=G.ePts[k],hit=false;for(var q=0;q+3<p.length&&!hit;q+=2){var mx_=(p[q]+p[q+2])/2-g[0],my_=(p[q+1]+p[q+3])/2-g[1];if(mx_*mx_+my_*my_<=R2)hit=true}
+  if(hit&&G.eJam[k]!==f){G.eJam[k]=f;var v0=G.eV0[k];for(var i=0;i<G.eVN[k];i++)G.eJamV[v0+i]=f;c++}}
+ if(c){G.jamDirty=true;dirty=true;G.jamChanged=true}
+ if(!drag)toast(c?c+' Kanten '+(f===1?'vom Stau befreit':f>=1000?'gesperrt':'mit Stau ×'+f+' belegt'):'Hier sind keine Straßen.')}
+function jamDone(){if(G&&G.jamChanged){G.jamChanged=false;if(S)resetSearch()}}
+$('#jamClear').onclick=function(){if(!G)return;G.eJam.fill(1);G.eJamV.fill(1);G.jamDirty=true;dirty=true;if(S)resetSearch();toast('Alle Staus entfernt')};
+$('#jamR').oninput=function(){$('#jamRVal').textContent=this.value+' m'};
 
-class Heap{
-  constructor(){this.a=[]}
-  get size(){return this.a.length}
-  push(f,n){const a=this.a;a.push([f,n]);let i=a.length-1;while(i>0){const p=(i-1)>>1;if(a[p][0]<=a[i][0])break;[a[p],a[i]]=[a[i],a[p]];i=p}}
-  pop(){const a=this.a,top=a[0],last=a.pop();if(a.length){a[0]=last;let i=0;for(;;){let l=2*i+1,r=l+1,m=i;if(l<a.length&&a[l][0]<a[m][0])m=l;if(r<a.length&&a[r][0]<a[m][0])m=r;if(m===i)break;[a[m],a[i]]=[a[i],a[m]];i=m}}return top}
-}
+/* ================= Load graph ================= */
+function loading(on,t){$('#loading').style.display=on?'flex':'none';if(t)$('#loadTxt').textContent=t}
+var busy=false;
+function loadGraph(){if(pts.length<2||busy)return;var a=pts[0],b=pts[1],d=hav(a.lat,a.lon,b.lat,b.lon);
+ if(d>6000){toast('Start und Ziel liegen zu weit auseinander (max. ca. 6 km Luftlinie).');return}
+ if(d<60){toast('Start und Ziel liegen zu nah beieinander.');return}
+ var pad=Math.max(0.0035,Math.abs(a.lat-b.lat)*0.28,Math.abs(a.lon-b.lon)*0.28*Math.cos(a.lat*PI/180));
+ var lp=pad/Math.cos(a.lat*PI/180);var bb={s:Math.min(a.lat,b.lat)-pad,n:Math.max(a.lat,b.lat)+pad,w:Math.min(a.lon,b.lon)-lp,e:Math.max(a.lon,b.lon)+lp};
+ var md=mode,types=md==='car'?CAR:FOOT,flt=md==='car'?'["access"!~"^(no|private)$"]["motor_vehicle"!~"^(no|private)$"]["service"!~"^(parking_aisle|driveway|drive-through)$"]':'["access"!~"^(no|private)$"]["foot"!~"^no$"]';
+ var q='[out:json][timeout:25];way["highway"~"^('+types+')$"]'+flt+'('+bb.s.toFixed(6)+','+bb.w.toFixed(6)+','+bb.n.toFixed(6)+','+bb.e.toFixed(6)+');out body qt;>;out skel qt;';
+ busy=true;updUI();loading(true,'Lade Straßen von OpenStreetMap …');
+ overpass(q,20000).then(function(d){return d},function(){return demoData(bb.s,bb.w,bb.n,bb.e)}).then(function(d){
+  loading(true,'Baue den Graphen …');setTimeout(function(){busy=false;loading(false);
+   var g=buildGraph(d,md,bb);if(!g){toast('Hier wurden keine passenden Straßen gefunden.');updUI();return}
+   if(G)freeGraph();G=g;G.crit=md==='car'?crit:'dist';if(blds&&blds.els)buildBlds(blds.els);
+   G.s=nearestVertex.apply(null,toLocal(a.lat,a.lon));G.t=nearestVertex.apply(null,toLocal(b.lat,b.lon));
+   if(G.s===G.t){toast('Start und Ziel landen auf demselben Knoten – wähle sie weiter auseinander.')}
+   G.D=hav(G.lat[G.s],G.lon[G.s],G.lat[G.t],G.lon[G.t]);S=null;path=null;
+   var x0=Math.min(G.x[G.s],G.x[G.t]),x1=Math.max(G.x[G.s],G.x[G.t]),y0=Math.min(G.y[G.s],G.y[G.t]),y1=Math.max(G.y[G.s],G.y[G.t]);
+   var f=fitLocal(x0,y0,x1,y1,-0.35);f.pitch=viewMode==='2d'?0:cam.pitch;flyTo(f,900);
+   startReveal();updUI();
+   $('#narr').innerHTML=(d.demo?'<b>Demo-Netz:</b> OpenStreetMap war gerade nicht erreichbar, deshalb siehst du ein künstliches Straßennetz. Der Algorithmus funktioniert genauso.<br>':'')+
+    'Aus <b>'+(d.elements?d.elements.length:0).toLocaleString('de-DE')+'</b> OSM-Elementen wurde ein Graph mit <b>'+G.n.toLocaleString('de-DE')+'</b> Knoten und <b>'+G.m.toLocaleString('de-DE')+'</b> Kanten. Nur Kreuzungen und Sackgassen sind Knoten, Kurvenpunkte gehören zur Kante.'+
+    (md==='car'?' Einbahnstraßen sind gerichtete Kanten.':'');
+   dirty=true},30)})}
+function freeGraph(){var g=G;[g.edgeBuf,g.eStBuf,g.eJamBuf,g.nPosBuf,g.nZBuf,g.nStBuf,g.treeBuf].forEach(function(b){gl.deleteBuffer(b)});clearSearchVis()}
+function resetAll(){run.on=false;S=null;if(G)freeGraph();G=null;pts=[];reveal=null;stopCar();$('#narr').innerHTML='<span class="muted">Hier erscheint jeder einzelne Schritt der Suche.</span>';$('#info').style.display='none';
+ renderQueue();updUI();dirty=true}
 
-$('bRun').onclick = () => {
-  aLayer.clearLayers(); clearInterval(timer);
-  const {start,goal}=graph, useH=$('algo').value==='astar';
-  const h = n => useH ? hav(n,goal) : 0;
-  run={g:new Map([[start,0]]),came:new Map(),open:new Heap(),closed:new Set(),front:new Map(),expanded:0,done:false};
-  run.open.push(h(start),start);
-  $('bRun').disabled=true; $('bGraph').disabled=true; $('bPause').disabled=false; paused=false; $('bPause').textContent='Pause';
-  timer=setInterval(tick,30);
+/* ================= UI ================= */
+function toast(t){var el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(toast._t);toast._t=setTimeout(function(){el.classList.remove('on')},2600)}
+function phase(){if(!G)return pts.length<2?0:1;if(!S)return 1.5;if(!S.done)return 2;return 3}
+function updUI(){var ph=phase(),main=$('#ctaMain'),stp=$('#ctaStep'),txt='';
+ var idx=ph===0?0:ph===1?1:ph===3?3:2;$$('#phases li').forEach(function(li,i){li.className=(i<idx||(ph===3&&S&&S.found))?'done':i===idx?'on':''});
+ main.disabled=false;stp.style.display='none';$('#presets').style.display=G?'none':'';$('#speedRow').style.display=G?'':'none';
+ if(busy){txt='Die Straßen werden geladen und in einen Graphen umgewandelt …';main.textContent='Lade …';main.disabled=true}
+ else if(ph===0){txt=pts.length===0?'<b>Tippe auf die Karte</b>, um den <b>Startpunkt</b> zu setzen, oder wähle ein Beispiel.':'Jetzt den <b>Zielpunkt</b> antippen (max. 6 km entfernt).';main.textContent='Straßennetz laden';main.disabled=true}
+ else if(ph===1){txt='Start und Ziel stehen. Jetzt werden alle Straßen rundherum geladen und in einen <b>Graphen</b> verwandelt: Kreuzungen werden Knoten, Straßenabschnitte Kanten.';main.textContent='Straßennetz laden'}
+ else if(ph===1.5){txt='Der Graph steht. <b>'+algName()+'</b> sucht jetzt vom Start aus. Du kannst flüssig zuschauen oder Schritt für Schritt gehen.';main.textContent='▶ Suche starten';stp.style.display=''}
+ else if(ph===2){txt=run.paused?'Pausiert. Mit „Schritt“ geht es einzeln weiter.':'<b>'+algName()+'</b> sucht … Orange = abgearbeitet, blau = Warteschlange.';main.textContent=run.paused?'▶ Weiter':'⏸ Pause';stp.style.display=''}
+ else if(ph===3){if(S.found){txt=carAnim?$('#ctaText').innerHTML:'Fertig: <b>'+fCost(path.cost)+'</b>'+(G.crit==='time'?' ('+fDist(path.len)+')':'')+' nach <b>'+S.exp+'</b> abgearbeiteten Knoten. Probier jetzt Staus, ein anderes Verfahren oder die Ansicht ⛰ Gebirge.';main.textContent=carAnim?'⏹ Anhalten':'🚗 Route abfahren'}
+  else{txt='Kein Weg gefunden.';main.textContent='▶ Nochmal suchen'}}
+ if(G&&G.mode!==mode&&!busy){txt='Du hast „'+(mode==='car'?'Auto':'Zu Fuß')+'“ gewählt. Dafür braucht es ein anderes Straßennetz (z. B. Fußwege oder Einbahnstraßen).';main.textContent='Straßennetz neu laden';main.disabled=false;stp.style.display='none'}
+ if(!carAnim||ph!==3)$('#ctaText').innerHTML=txt;
+ $('#wRow').style.display=alg==='astar'?'':'none';$('#critWrap').style.display=mode==='car'?'':'none';renderFormula();
+ $('#mtnCard').style.display=viewMode==='mtn'?'block':'none';$('#mtnHint').innerHTML=mtnHint()}
+function mtnHint(){if(!S)return 'Starte die Suche: Jeder besuchte Knoten wird nach oben gehoben.';
+ return hMode==='g'?(alg==='dijkstra'?'Dijkstra: ein gleichmäßiger Kegel um den Start.':'Höhe = bisheriger Weg. A* baut nur einen schmalen Grat Richtung Ziel.'):hMode==='h'?'Höhe = Luftlinie zum Ziel. Ganz unten liegt das Ziel.':'Höhe = f. A* arbeitet von unten nach oben ab, bis zur Decke = Länge des besten Weges.'}
+function renderFormula(){var m='<mi>f</mi><mo>(</mo><mi>n</mi><mo>)</mo><mo>=</mo>',g='<mi>g</mi><mo>(</mo><mi>n</mi><mo>)</mo>',h='<mi>h</mi><mo>(</mo><mi>n</mi><mo>)</mo>',s;
+ if(alg==='dijkstra')s=m+g;else if(alg==='greedy')s=m+h;else s=m+g+'<mo>+</mo>'+(W!==1?'<mn>'+nf(W,1)+'</mn><mo>·</mo>':'')+h;
+ var hd=(G?G.crit:(mode==='car'?crit:'dist'))==='time'?'<math><mi>h</mi><mo>=</mo><mfrac><mtext>Luftlinie</mtext><msub><mi>v</mi><mtext>max</mtext></msub></mfrac></math>':'h = Luftlinie zum Ziel';
+ $('#formula').innerHTML='<math display="block">'+s+'</math><small>'+(alg==='dijkstra'?'g = schon gefahrene Strecke. Ohne Schätzung, deshalb kreisförmig.':alg==='greedy'?hd+'. Nur die Schätzung zählt, schnell aber nicht immer optimal.':'g = schon gefahren · '+hd+(W>1?' · w > 1: schneller, aber evtl. Umweg':''))+'</small>'}
+function updLive(){if(!S){$('#stExp').textContent='–';$('#stOpen').textContent='–';$('#stShare').textContent='–';return}
+ $('#stExp').textContent=S.exp.toLocaleString('de-DE');$('#stOpen').textContent=Math.max(0,S.open).toLocaleString('de-DE');$('#stShare').textContent=nf(S.exp/G.n*100,0)+' %';
+ if(!S.done&&S.last)narrate(S.last);renderQueue();if(selNode>=0){buildSelBuf();showInfo()}}
+function renderQueue(){var el=$('#queue');if(!S||!G){el.innerHTML='<span class="muted">Noch leer.</span>';return}
+ var c=[];for(var v=0;v<G.n;v++)if(S.st[v]===1)c.push(v);if(!c.length){el.innerHTML='<span class="muted">'+(S.done?'Suche beendet.':'Leer.')+'</span>';return}
+ c.sort(function(a,b){return key(S,a)-key(S,b)});c=c.slice(0,6);var mx=0;c.forEach(function(v){mx=Math.max(mx,key(S,v))});
+ var h='';c.forEach(function(v,i){var gw=S.alg==='greedy'?0:S.g[v]/mx*100,hw=S.alg==='dijkstra'?0:S.w*hOf(S,v)/mx*100;if(S.alg==='greedy')hw=hOf(S,v)/mx*100;
+  h+='<div class="q'+(i===0?' first':'')+'"><span class="id">'+(i===0?'▶ ':'')+'#'+v+'</span><div class="bar"><i style="width:'+gw+'%;background:var(--g)"></i><i style="width:'+hw+'%;background:var(--h)"></i></div><span>'+fCost(key(S,v))+'</span></div>'});
+ el.innerHTML=h+'<p class="muted" style="margin-top:4px">Der oberste Kandidat (kleinstes '+(S.alg==='dijkstra'?'g':S.alg==='greedy'?'h':'f')+') wird als Nächstes abgearbeitet.</p>'}
 
-  function tick(){
-    if(paused||run.done) return;
-    const steps = +$('speed').value;
-    for(let k=0;k<steps && !run.done;k++) step();
-    say(`<b>${$('algo').selectedOptions[0].text}</b>: ${run.expanded} Knoten abgearbeitet, ${run.front.size} in der offenen Liste.`);
-  }
-  function step(){
-    if(!run.open.size){ run.done=true; clearInterval(timer); $('bRun').disabled=false; $('bPause').disabled=true; return say('Kein Weg gefunden (Start und Ziel liegen evtl. in getrennten Netzen).'); }
-    const [,u]=run.open.pop();
-    if(run.closed.has(u)) return;
-    run.closed.add(u); run.expanded++;
-    const fm=run.front.get(u); if(fm){fm.remove(); run.front.delete(u);}
-    const p=run.came.get(u);
-    if(p) L.polyline([[p.lat,p.lon],[u.lat,u.lon]],{color:'#f59e0b',weight:3,renderer:canvas,interactive:false}).addTo(aLayer);
-    if(u===goal) return finish();
-    for(const [v,,ed] of u.adj){
-      const ng=run.g.get(u)+ed.base*ed.f;
-      if(ng<(run.g.get(v)??Infinity)){
-        run.g.set(v,ng); run.came.set(v,u); run.open.push(ng+h(v),v);
-        if(!run.front.has(v)){
-          const m=L.circleMarker([v.lat,v.lon],{radius:3.5,color:'#3b82f6',weight:0,fillOpacity:.9,renderer:canvas,interactive:false}).addTo(aLayer);
-          run.front.set(v,m);
-        }
-      }
-    }
-  }
-  function finish(){
-    run.done=true; clearInterval(timer);
-    const path=[]; for(let n=goal;n;n=run.came.get(n)) path.push([n.lat,n.lon]);
-    L.polyline(path,{color:'#dc2626',weight:6,renderer:canvas,interactive:false}).addTo(aLayer);
-    let real=0; for(let n=goal;run.came.get(n);n=run.came.get(n)) real+=hav(n,run.came.get(n));
-    const cost=run.g.get(goal);
-    say(`Ziel erreicht! Weglänge: <b>${(real/1000).toFixed(2)} km</b>`+(cost>real*1.001?`, gewichtete Kosten mit Stau: <b>${(cost/1000).toFixed(2)}</b>`:'')+`. ${run.expanded} von ${graph.nodes.length} Knoten abgearbeitet.`);
-    $('bPause').disabled=true; $('bRun').disabled=false;
-  }
-};
-$('bPause').onclick = () => { paused=!paused; $('bPause').textContent=paused?'Weiter':'Pause'; };
+/* buttons */
+$('#ctaMain').onclick=function(){var ph=phase();
+ if(G&&G.mode!==mode){var a=pts.slice();resetAll();pts=a;loadGraph();return}
+ if(ph===1&&!G){loadGraph();return}
+ if(ph===1.5){startSearch(false);updUI();return}
+ if(ph===2){run.paused=!run.paused;updUI();updLive();return}
+ if(ph===3){if(!S.found){startSearch(false);return}if(carAnim){stopCar();return}startCar()}};
+$('#ctaStep').onclick=function(){if(!G)return;if(!S||S.done)startSearch(true);run.paused=true;var ev=step(S,true);applyStep(ev,true);if(ev&&!S.done)narrate(ev);updLive();updUI();dirty=true};
+$('#ctaReset').onclick=function(){resetAll();toast('Alles zurückgesetzt')};
+$('#speed').oninput=speedLabel;speedLabel();
+function seg_(id,cb){$$(id+' button').forEach(function(b){b.onclick=function(){$$(id+' button').forEach(function(x){x.classList.toggle('on',x===b)});cb(b.dataset.v)}})}
+seg_('#algSeg',function(v){alg=v;if(S)resetSearch();updUI()});
+$('#wSl').oninput=function(){W=+this.value;$('#wVal').textContent=nf(W,1);if(S)resetSearch();updUI()};
+seg_('#modeSeg',function(v){mode=v;if(v==='foot'){crit='dist';$$('#critSeg button').forEach(function(x){x.classList.toggle('on',x.dataset.v==='dist')})}updUI()});
+seg_('#critSeg',function(v){crit=v;if(G&&G.mode==='car'){G.crit=v;if(S)resetSearch()}updUI()});
+seg_('#toolSeg',function(v){tool=v;$('#jamOpts').style.display=v==='jam'?'':'none';cv.className='tool-'+v;if(v!=='info'){selNode=-1;freeRL(selRL);selRL=null;$('#info').style.display='none';dirty=true}
+ if(v==='jam'&&!G)toast('Lade zuerst das Straßennetz.');if(v==='info')toast('Tippe auf einen Knoten, um g, h und f zu sehen.')});
+seg_('#hSeg',function(v){hMode=v;rebuildHeights();updUI()});
+$('#hMul').oninput=function(){hMul=+this.value;dirty=true};
+$('#ghostCk').onchange=function(){ghostOn=this.checked;if(!ghostOn)killGhosts()};
+$('#altCk').onchange=function(){altOn=this.checked;dirty=true};
+$$('#tabs button').forEach(function(b){b.onclick=function(){$$('#tabs button').forEach(function(x){x.classList.toggle('on',x===b)});$$('.tab').forEach(function(t){t.classList.toggle('on',t.id==='tab-'+b.dataset.tab)})}});
+function setView(v){viewMode=v;$$('#viewseg button').forEach(function(x){x.classList.toggle('on',x.dataset.v===v)});killGhosts();
+ if(v==='2d')flyTo({pitch:0,bearing:0},800);
+ else if(v==='3d')flyTo({pitch:58,bearing:cam.bearing||-25,zoom:cam.zoom+0.2},900);
+ else{var t={pitch:60,bearing:cam.bearing||-30};if(G){var x0=1e18,y0=1e18,x1=-1e18,y1=-1e18;for(var i=0;i<G.n;i+=Math.max(1,G.n>>9)){x0=Math.min(x0,G.x[i]);x1=Math.max(x1,G.x[i]);y0=Math.min(y0,G.y[i]);y1=Math.max(y1,G.y[i])}var f=fitLocal(x0,y0,x1,y1,-0.1);t.x=f.x;t.y=f.y;t.zoom=f.zoom}
+  flyTo(t,1000);if(!S)toast('Starte die Suche, dann wächst hier das Kosten-Gebirge.')}
+ if(S)rebuildHeights();if(carAnim)carAnim.follow=v!=='2d';updUI();dirty=true}
+seg_('#viewseg',setView);
+$('#zIn').onclick=function(){flyTo({zoom:cam.zoom+1},300)};$('#zOut').onclick=function(){flyTo({zoom:cam.zoom-1},300)};
+$('#rotL').onclick=function(){flyTo({bearing:cam.bearing-45,pitch:Math.max(cam.pitch,viewMode==='2d'?0:cam.pitch)},500)};$('#rotR').onclick=function(){flyTo({bearing:cam.bearing+45},500)};
+$('#compass').onclick=function(){flyTo({bearing:0},500)};
+$('#bldBtn').onclick=function(){if(blds){gl.deleteBuffer(blds.buf);blds=null;this.classList.remove('on');dirty=true;return}this.classList.add('on');loadBuildings()};
+$('#bigBtn').onclick=function(){document.body.classList.toggle('mapbig');setTimeout(resize,50)};
+var PRE={ber:[[52.5219,13.4132],[52.5163,13.3777]],muc:[[48.1374,11.5755],[48.1508,11.5803]],stu:[[48.7840,9.1817],[48.7758,9.1625]],hd:[[49.4094,8.6942],[49.4038,8.6765]]};
+$$('#presets button').forEach(function(b){b.onclick=function(){var p=PRE[b.dataset.pre];resetAll();pts=[{lat:p[0][0],lon:p[0][1]},{lat:p[1][0],lon:p[1][1]}];
+ var a=toLocal(p[0][0],p[0][1]),c=toLocal(p[1][0],p[1][1]);flyTo(fitLocal(Math.min(a[0],c[0]),Math.min(a[1],c[1]),Math.max(a[0],c[0]),Math.max(a[1],c[1]),-0.3),900);updUI();setTimeout(loadGraph,250)}});
+
+/* comparison */
+$('#cmpRun').onclick=function(){if(!G){toast('Lade zuerst ein Straßennetz (Tab „Live“).');return}var cf=[['Dijkstra','dijkstra',1],['A*','astar',1],['A* (w = 2)','astar',2],['Greedy','greedy',1]],res=[];
+ cf.forEach(function(c){var t0=performance.now(),s=runHidden(c[1],c[2]),t1=performance.now(),p=pathOf(s);res.push({n:c[0],exp:s.exp,cost:p?p.cost:Infinity,len:p?p.len:0,ms:t1-t0})});
+ var best=res[0].cost,mx=Math.max.apply(null,res.map(function(r){return r.exp}));
+ var h='<table class="cmp"><tr><th>Verfahren</th><th>abgearbeitete Knoten</th><th>Weg</th></tr>';
+ res.forEach(function(r){var opt=Math.abs(r.cost-best)<1e-6*Math.max(1,best);h+='<tr><td><b>'+r.n+'</b></td><td>'+r.exp.toLocaleString('de-DE')+'<div class="cbar" style="width:'+(r.exp/mx*100)+'%"></div></td><td>'+fCost(r.cost)+'<br>'+(opt?'<span class="badge b-ok">optimal</span>':'<span class="badge b-no">+'+nf((r.cost/best-1)*100,1)+' %</span>')+'</td></tr>'});
+ h+='</table>';var d=res[0],a=res[1],gr=res[3];
+ h+='<div class="card"><b>Fazit:</b> A* findet denselben kürzesten Weg wie Dijkstra, braucht dafür aber nur <b>'+nf(a.exp/d.exp*100,0)+' %</b> der Arbeit. '+
+  (Math.abs(gr.cost-best)<1e-6*best?'Greedy war diesmal auch optimal, mit nur '+gr.exp+' Knoten. Das ist aber Glück, nicht garantiert.':'Greedy ist mit '+gr.exp+' Knoten am schnellsten, liefert aber einen <b>Umweg von '+nf((gr.cost/best-1)*100,1)+' %</b>.')+
+  ' Gewichtetes A* liegt dazwischen.</div><p class="muted">Tipp: Wähle oben im Tab „Live“ ein Verfahren und starte die Suche, dann siehst du den Unterschied auch auf der Karte.</p>';
+ $('#cmpOut').innerHTML=h};
+
+window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').addEventListener&&matchMedia('(prefers-color-scheme: dark)').addEventListener('change',function(e){DARK=e.matches;if(prov!=='osm')setProv(DARK?'dark':'light');dirty=true});
+updUI();renderFormula();
+window.__dbg={get G(){return G},get S(){return S},cam:cam,get path(){return path},get alts(){return alts},setView:setView};
+})();
 </script>
 </body>
 </html>
