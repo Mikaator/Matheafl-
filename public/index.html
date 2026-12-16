@@ -611,7 +611,7 @@ function cacheGet(k){try{var v=localStorage.getItem(CACHE_V+k);return v?JSON.par
 var areas=[],IDX='osm3idx';
 function idxGet(){try{return JSON.parse(localStorage.getItem(IDX))||[]}catch(e){return []}}
 function idxPut(l){try{localStorage.setItem(IDX,JSON.stringify(l.slice(-40)))}catch(e){}}
-function covers(bb,a,b){var mg=0.0022,ml=mg/Math.cos(a.lat*PI/180);
+function covers(bb,a,b){var cs=Math.cos(a.lat*PI/180),ext=Math.max(Math.abs(a.lat-b.lat),Math.abs(a.lon-b.lon)*cs),mg=Math.max(0.0032,ext*0.3),ml=mg/cs;
  return Math.min(a.lat,b.lat)-mg>=bb.s&&Math.max(a.lat,b.lat)+mg<=bb.n&&Math.min(a.lon,b.lon)-ml>=bb.w&&Math.max(a.lon,b.lon)+ml<=bb.e}
 function findArea(md,a,b){var i;
  for(i=0;i<areas.length;i++)if(areas[i].md===md&&covers(areas[i].bb,a,b))return areas[i];
@@ -719,12 +719,14 @@ function topoElements(lines){
  function id(q){var k=Kf(q),v=ids.get(k);if(v===undefined){v=nid++;ids.set(k,v);var ll=gLL(q);els.push({type:'node',id:v,lat:Math.round(ll.lat*1e7)/1e7,lon:Math.round(ll.lon*1e7)/1e7})}return v}
  lines.forEach(function(l){var nd=[];l.p.forEach(function(q){var v=id(q);if(nd[nd.length-1]!==v)nd.push(v)});if(nd.length>1)els.push({type:'way',id:wid++,nodes:nd,tags:l.t})});
  return {elements:els,src:'tiles'}}
-function loadTiles(bb,md,prog){return ofmTemplate().then(function(tpl){var ts=tilesFor(bb),done=0;if(ts.length>36)throw new Error('zu groß');
+function loadTiles(bb,md,prog){var TB=null;return ofmTemplate().then(function(tpl){var ts=tilesFor(bb),done=0;if(ts.length>64)throw new Error('zu groß');
+  var x0=1e9,x1=-1,y0=1e9,y1=-1;ts.forEach(function(t){x0=Math.min(x0,t[0]);x1=Math.max(x1,t[0]);y0=Math.min(y0,t[1]);y1=Math.max(y1,t[1])});
+  var nw=gLL([x0*VE,y0*VE]),se=gLL([(x1+1)*VE,(y1+1)*VE]);TB={s:se.lat,n:nw.lat,w:nw.lon,e:se.lon};
   return Promise.all(ts.map(function(t){return getVT(tpl,t[0],t[1]).then(function(b){done++;if(prog)prog(done,ts.length);return [t,b]})}))})
  .then(function(res){var lines=[];res.forEach(function(r){if(!r[1].byteLength)return;var tx=r[0][0],ty=r[0][1],L=decodeVT(r[1],['transportation']).transportation;if(!L)return;var sc=VE/L.ext,ox=tx*VE,oy=ty*VE;
    L.feats.forEach(function(F){if(F.type!==2)return;var t=roadTags(fprops(L,F),md);if(!t)return;
     geomParts(F.geom).forEach(function(part){var g=part.map(function(q){return [ox+q[0]*sc,oy+q[1]*sc]});clipLine(g,ox,oy,ox+VE,oy+VE).forEach(function(c){lines.push({p:c,t:t,br:!!fprops(L,F).brunnel})})})})});
-  if(lines.length<5)throw new Error('leer');return topoElements(lines)})}
+  if(lines.length<5)throw new Error('leer');var out=topoElements(lines);out.tb=TB;return out})}
 function loadBuildingTiles(bb){return ofmTemplate().then(function(tpl){var ts=tilesFor(bb);if(ts.length>25)throw new Error('zu groß');
   return Promise.all(ts.map(function(t){return getVT(tpl,t[0],t[1]).then(function(b){return [t,b]})}))})
  .then(function(res){var els=[];res.forEach(function(r){if(!r[1].byteLength)return;var tx=r[0][0],ty=r[0][1],L=decodeVT(r[1],['building']).building;if(!L)return;var sc=VE/L.ext,ox=tx*VE,oy=ty*VE;
@@ -1164,7 +1166,7 @@ var busy=false,loadFail=null;
 function loadGraph(){if(pts.length<2||busy)return;var a=pts[0],b=pts[1],d=hav(a.lat,a.lon,b.lat,b.lon);
  if(d>6000){toast('Start und Ziel liegen zu weit auseinander (max. ca. 6 km Luftlinie).');return}
  if(d<60){toast('Start und Ziel liegen zu nah beieinander.');return}
- var pad=Math.max(0.0035,Math.abs(a.lat-b.lat)*0.28,Math.abs(a.lon-b.lon)*0.28*Math.cos(a.lat*PI/180));
+ var pad=Math.min(0.012,Math.max(0.0055,Math.abs(a.lat-b.lat)*0.35,Math.abs(a.lon-b.lon)*0.35*Math.cos(a.lat*PI/180)));
  var lp=pad/Math.cos(a.lat*PI/180);var bb={s:Math.min(a.lat,b.lat)-pad,n:Math.max(a.lat,b.lat)+pad,w:Math.min(a.lon,b.lon)-lp,e:Math.max(a.lon,b.lon)+lp};
  var md=mode,types=md==='car'?CAR:FOOT,flt=md==='car'?'["access"!~"^(no|private)$"]["motor_vehicle"!~"^(no|private)$"]["service"!~"^(parking_aisle|driveway|drive-through)$"]':'["access"!~"^(no|private)$"]["foot"!~"^no$"]';
  var bbs=bb.s.toFixed(4)+','+bb.w.toFixed(4)+','+bb.n.toFixed(4)+','+bb.e.toFixed(4);
@@ -1176,12 +1178,12 @@ function loadGraph(){if(pts.length<2||busy)return;var a=pts[0],b=pts[1],d=hav(a.
   return overpass(q,30000).then(function(d){slim(d);return d})}
  loading(true,'Lade Straßen-Kacheln …');
  loadTiles(bb,md,function(i,n){loading(true,'Lade Straßen-Kacheln … '+i+' von '+n)}).catch(function(){return viaOverpass()})
- .then(function(d){clearInterval(tick);rememberArea(ck,md,bb,d);d.fromCache=false;finishLoad(d,md,bb,a,b)},
+ .then(function(d){clearInterval(tick);rememberArea(ck,md,d.tb||bb,d);d.fromCache=false;finishLoad(d,md,bb,a,b)},
   function(){clearInterval(tick);busy=false;loading(false);loadFail={md:md,bb:bb,a:a,b:b};updUI();toast('Die OpenStreetMap-Server antworten gerade nicht.')})}
 function useDemo(){var f=loadFail;if(!f)return;loadFail=null;busy=true;finishLoad(demoData(f.bb.s,f.bb.w,f.bb.n,f.bb.e),f.md,f.bb,f.a,f.b)}
 function finishLoad(d,md,bb,a,b){
   loading(true,'Baue den Graphen …');setTimeout(function(){busy=false;loading(false);
-   var g=buildGraph(d,md,bb);if(!g){toast('Hier wurden keine passenden Straßen gefunden.');updUI();return}
+   var g=buildGraph(d,md,bb);if(!g){toast('Hier wurden keine passenden Straßen gefunden.');updUI();return}if(d.tb)g.bbox=d.tb;
    if(G)freeGraph();G=g;G.crit=md==='car'?crit:'dist';if(blds&&blds.els)buildBlds(blds.els);
    G.s=nearestVertex.apply(null,toLocal(a.lat,a.lon));G.t=nearestVertex.apply(null,toLocal(b.lat,b.lon));
    if(G.s===G.t){toast('Start und Ziel landen auf demselben Knoten – wähle sie weiter auseinander.')}
@@ -1349,7 +1351,7 @@ function lobbyInfo(code){return fetch('/api/lobby/'+code).then(function(r){if(!r
 function lobbyLoadRoute(route){if(!route)return;pts=[{lat:route.s.lat,lon:route.s.lon},{lat:route.t.lat,lon:route.t.lon}];mode=route.mode||'car';
  $$('#modeSeg button').forEach(function(x){x.classList.toggle('on',x.dataset.v===mode)});
  if(G&&G.mode===mode){var a=toLocal(pts[0].lat,pts[0].lon),b=toLocal(pts[1].lat,pts[1].lon),bb=G.bbox;
-  if(pts[0].lat>bb.s&&pts[0].lat<bb.n&&pts[1].lat>bb.s&&pts[1].lat<bb.n&&pts[0].lon>bb.w&&pts[0].lon<bb.e&&pts[1].lon>bb.w&&pts[1].lon<bb.e){G.s=nearestVertex(a[0],a[1]);G.t=nearestVertex(b[0],b[1]);G.D=hav(G.lat[G.s],G.lon[G.s],G.lat[G.t],G.lon[G.t]);
+  if(covers(bb,pts[0],pts[1])){G.s=nearestVertex(a[0],a[1]);G.t=nearestVertex(b[0],b[1]);G.D=hav(G.lat[G.s],G.lon[G.s],G.lat[G.t],G.lon[G.t]);
    flyTo(fitLocal(Math.min(G.x[G.s],G.x[G.t]),Math.min(G.y[G.s],G.y[G.t]),Math.max(G.x[G.s],G.x[G.t]),Math.max(G.y[G.s],G.y[G.t]),-0.35),900);lobbyOnGraph();return}}
  if(G){freeGraph();G=null}loadGraph()}
 function hostStart(){if(!G||pts.length<2){toast('Wähle zuerst Start und Ziel und lade das Straßennetz.');return}
