@@ -325,6 +325,7 @@ body.pclosed.lb-host.lb-reveal #fNext,body.pclosed.lb-host.lb-draw #fNext{displa
         <label class="sl"><span>Pinsel</span><input id="jamR" type="range" min="30" max="400" value="120"><span id="jamRVal" class="muted" style="width:50px">120 m</span></label>
         <p class="muted">Tippe oder wische über Straßen. Ein Stau macht die Kante teurer (Kosten × Faktor). Dann die Suche neu starten.</p>
       </div>
+      <label class="ck"><input type="checkbox" id="wCk"><span><b>Kantengewichte anzeigen</b><br><span class="muted">Jede Straße zeigt ihre Kosten: Länge oder Fahrzeit, Stau schon eingerechnet. Je weiter du hineinzoomst, desto mehr Zahlen. Während der Suche sind die Kanten des aktuellen Knotens hervorgehoben, und am Ende die des kürzesten Weges.</span></span></label>
       <div id="info" class="card" style="display:none"></div>
 
       <h2>Legende</h2>
@@ -352,6 +353,7 @@ body.pclosed.lb-host.lb-reveal #fNext,body.pclosed.lb-host.lb-draw #fNext{displa
   <div id="mapwrap">
     <canvas id="gl"></canvas>
     <div id="overlay">
+      <canvas id="wcv" style="position:absolute;left:0;top:0;width:100%;height:100%;display:none"></canvas>
       <div id="pinS" class="pin" style="--c:#16a34a;display:none"><b>Start</b><i></i></div>
       <div id="pinT" class="pin" style="--c:#dc2626;display:none"><b>Ziel</b><i></i></div>
       <svg id="car" viewBox="0 0 30 30"><circle cx="15" cy="15" r="13" fill="#111827" stroke="#fff" stroke-width="2.5"/><path d="M15 6 L22 21 L15 17.5 L8 21 Z" fill="#fff"/></svg>
@@ -368,6 +370,7 @@ body.pclosed.lb-host.lb-reveal #fNext,body.pclosed.lb-host.lb-draw #fNext{displa
       <button id="rotR" title="Drehen">⟳</button>
       <button id="compass" title="Norden oben"><svg width="22" height="22" viewBox="0 0 22 22"><path d="M11 2 L15 11 L11 9.5 L7 11 Z" fill="#dc2626"/><path d="M11 20 L15 11 L11 12.5 L7 11 Z" fill="#9ca3af"/></svg></button>
       <hr>
+      <button id="wBtn" title="Kantengewichte anzeigen" style="font-size:12px;font-weight:700">km</button>
       <button id="bldBtn" title="3D-Gebäude laden">🏢</button>
       <button id="bigBtn" class="mob" title="Karte vergrößern">⤢</button>
     </div>
@@ -1017,6 +1020,38 @@ function render(){
   arr(PT.a.a_pos,mkBufS,2,16,0);arr(PT.a.a_z,mkBufS,1,16,8);arr(PT.a.a_state,mkBufS,1,16,12);gl.drawArrays(gl.POINTS,0,mk.length/4)}
  placeOverlay()}
 
+
+/* ================= Kantengewichte ================= */
+var showW=false,wcv=$('#wcv'),wctx=wcv.getContext('2d');
+function setW(on){showW=on;$('#wCk').checked=on;$('#wBtn').classList.toggle('on',on);wcv.style.display=on?'':'none';dirty=true;if(on&&!G)toast('Lade zuerst ein Straßennetz – dann erscheinen die Kantengewichte.')}
+$('#wCk').onchange=function(){setW(this.checked)};$('#wBtn').onclick=function(){setW(!showW)};
+function ensureMid(){if(G.eMx)return;var m=G.m,mx=new Float64Array(m),my=new Float64Array(m),dx=new Float32Array(m),dy=new Float32Array(m);
+ for(var e=0;e<m;e++){var f=G.ePts[e],n=f.length/2,L=0,i;for(i=1;i<n;i++)L+=Math.hypot(f[i*2]-f[i*2-2],f[i*2+1]-f[i*2-1]);
+  var h=L/2,acc=0;for(i=1;i<n;i++){var sl=Math.hypot(f[i*2]-f[i*2-2],f[i*2+1]-f[i*2-1]);if(acc+sl>=h||i===n-1){var t=sl?(h-acc)/sl:0;mx[e]=f[i*2-2]+(f[i*2]-f[i*2-2])*t;my[e]=f[i*2-1]+(f[i*2+1]-f[i*2-1])*t;dx[e]=(f[i*2]-f[i*2-2])/(sl||1);dy[e]=(f[i*2+1]-f[i*2-1])/(sl||1);break}acc+=sl}}
+ G.eMx=mx;G.eMy=my;G.eDx=dx;G.eDy=dy}
+function wTxt(e){var c=costOf(e);if(G.crit==='time')return c<60?Math.round(c)+' s':fTime(c).replace(' min','');return c<1000?Math.round(c)+' m':nf(c/1000,c<10000?1:0)+' km'}
+function drawWeights(){var W=Math.round(view.w*dpr),H=Math.round(view.h*dpr);if(wcv.width!==W||wcv.height!==H){wcv.width=W;wcv.height=H}
+ wctx.setTransform(1,0,0,1,0,0);wctx.clearRect(0,0,W,H);if(!showW||!G||LB||reveal)return;ensureMid();wctx.setTransform(dpr,0,0,dpr,0,0);
+ var pri=new Map(),k;if(path&&path.es&&pathK(performance.now())>=1)path.es.forEach(function(e){pri.set(e,2)});
+ if(S&&S.last&&!S.done){var u=S.last.u;for(k=G.as[u];k<G.as[u+1];k++)pri.set(G.ae[k],3)}
+ if(selNode>=0)for(k=G.as[selNode];k<G.as[selNode+1];k++)if(!pri.has(G.ae[k]))pri.set(G.ae[k],3);
+ var occ=new Set(),cnt=0,cs=14,order=[];pri.forEach(function(v,e){order.push(e)});var minPx=46;
+ function cell(x,y,w){var out=[];for(var cx=Math.floor((x-w/2)/cs);cx<=Math.floor((x+w/2)/cs);cx++)for(var cy=Math.floor((y-8)/cs);cy<=Math.floor((y+8)/cs);cy++)out.push(cx+':'+cy);return out}
+ var dark=DARK,fontN='600 11px -apple-system,system-ui,Segoe UI,Roboto,sans-serif',fontB='700 12.5px -apple-system,system-ui,Segoe UI,Roboto,sans-serif';
+ function label(e,prio){var p=project(G.eMx[e],G.eMy[e],0);if(!p||p[0]<-20||p[1]<-20||p[0]>view.w+20||p[1]>view.h+20)return;
+  if(!prio){var pa=project(G.x[G.eA[e]],G.y[G.eA[e]],0),pb=project(G.x[G.eB[e]],G.y[G.eB[e]],0);if(!pa||!pb||Math.hypot(pa[0]-pb[0],pa[1]-pb[1])<minPx)return}
+  var q=project(G.eMx[e]+G.eDx[e],G.eMy[e]+G.eDy[e],0),ang=q?Math.atan2(q[1]-p[1],q[0]-p[0]):0;if(ang>PI/2)ang-=PI;if(ang<-PI/2)ang+=PI;
+  var t=wTxt(e),jam=G.eJam[e]>1.01;if(jam)t+=G.eJam[e]>=999?' ⛔':' ×'+Math.round(G.eJam[e]);
+  wctx.font=prio?fontB:fontN;var w=wctx.measureText(t).width+8,cells=cell(p[0],p[1],w);
+  for(var i=0;i<cells.length;i++)if(occ.has(cells[i]))return;cells.forEach(function(c){occ.add(c)});
+  wctx.save();wctx.translate(p[0],p[1]);wctx.rotate(ang);
+  var col=prio===2?'#dc2626':prio===3?'#2563eb':jam?'#a21caf':(dark?'#d1d5db':'#374151');
+  if(prio){wctx.fillStyle=dark?'rgba(23,26,33,.92)':'rgba(255,255,255,.95)';wctx.strokeStyle=col;wctx.lineWidth=1.4;var hw=w/2,hh=9;
+   wctx.beginPath();if(wctx.roundRect)wctx.roundRect(-hw,-hh,w,hh*2,6);else wctx.rect(-hw,-hh,w,hh*2);wctx.fill();wctx.stroke()}
+  else{wctx.lineWidth=3;wctx.strokeStyle=dark?'rgba(14,16,21,.9)':'rgba(255,255,255,.92)';wctx.lineJoin='round';wctx.textAlign='center';wctx.textBaseline='middle';wctx.strokeText(t,0,0.5)}
+  wctx.fillStyle=col;wctx.textAlign='center';wctx.textBaseline='middle';wctx.fillText(t,0,0.5);wctx.restore();cnt++}
+ order.forEach(function(e){label(e,pri.get(e))});
+ for(var e=0;e<G.m&&cnt<420;e++){if(!pri.has(e))label(e,0)}}
 /* ================= HTML overlay ================= */
 function placeEl(el,x,y,z){var p=project(x,y,z||0);if(!p||p[0]<-50||p[1]<-50||p[0]>view.w+50||p[1]>view.h+50){el.style.display='none';return null}el.style.display='';el.style.transform='translate('+p[0].toFixed(1)+'px,'+p[1].toFixed(1)+'px)';return p}
 function pinPos(i){if(LB&&LB.picking){var pq=LB.pick&&LB.pick[i];if(!pq)return null;var lq=toLocal(pq.lat,pq.lon);return [lq[0],lq[1],0]}var zs=viewMode==='mtn'?zScale():0;if(G){var v=i===0?G.s:G.t;return [G.x[v],G.y[v],G.nZ[v]*zs]}if(pts[i]){var l=toLocal(pts[i].lat,pts[i].lon);return [l[0],l[1],0]}return null}
@@ -1030,7 +1065,7 @@ function renderLabels(){var box=$('#labels'),want=[],now=performance.now();
  for(var i=0;i<labelEls.length;i++){var el=labelEls[i],w=want[i];if(!w){el.style.display='none';continue}
   if(el._t!==w.txt){el.innerHTML=w.txt;el._t=w.txt}el.style.setProperty('--c',w.c);el.style.opacity=w.a;
   var p=project(G.x[w.v],G.y[w.v],G.nZ[w.v]*zs);if(!p){el.style.display='none';continue}el.style.display='';el.style.left=p[0]+'px';el.style.top=p[1]+'px';el.style.transform='translate(-50%,-135%)'}}
-function placeOverlay(){[$('#pinS'),$('#pinT')].forEach(function(el,i){var p=pinPos(i);if(!p){el.style.display='none';return}var q=placeEl(el,p[0],p[1],p[2]);if(q)el.style.transform='translate('+q[0]+'px,'+q[1]+'px) translate(-50%,-100%) translateY(-7px)'});
+function placeOverlay(){drawWeights();[$('#pinS'),$('#pinT')].forEach(function(el,i){var p=pinPos(i);if(!p){el.style.display='none';return}var q=placeEl(el,p[0],p[1],p[2]);if(q)el.style.transform='translate('+q[0]+'px,'+q[1]+'px) translate(-50%,-100%) translateY(-7px)'});
  if(G)renderLabels();lobbyOverlay();
  var car=$('#car');if(carAnim){var c=carAnim.cur;var q=project(c[0],c[1],c[2]);if(q){car.style.display='block';var q2=project(c[0]+Math.sin(c[3]),c[1]+Math.cos(c[3]),c[2]);var ang=q2?Math.atan2(q2[0]-q[0],-(q2[1]-q[1])):0;
   car.style.transform='translate('+q[0]+'px,'+q[1]+'px) rotate('+ang+'rad)'}else car.style.display='none'}else car.style.display='none';
