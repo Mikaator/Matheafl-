@@ -229,7 +229,7 @@ table.cmp th{font-size:12px;color:var(--mut);font-weight:600}
       <svg id="car" viewBox="0 0 30 30"><circle cx="15" cy="15" r="13" fill="#111827" stroke="#fff" stroke-width="2.5"/><path d="M15 6 L22 21 L15 17.5 L8 21 Z" fill="#fff"/></svg>
       <div id="labels"></div>
     </div>
-    <div id="viewseg" class="fl"><button data-v="2d" class="on">2D</button><button data-v="3d">3D</button><button data-v="mtn">⛰ Gebirge</button></div>
+    <div id="viewseg" class="fl"><button data-v="2d" class="on">2D</button><button data-v="3d">3D</button></div>
     <div id="mapbtns" class="fl">
       <button id="zIn" title="Hineinzoomen">+</button>
       <button id="zOut" title="Herauszoomen">−</button>
@@ -240,13 +240,6 @@ table.cmp th{font-size:12px;color:var(--mut);font-weight:600}
       <hr>
       <button id="bldBtn" title="3D-Gebäude laden">🏢</button>
       <button id="bigBtn" class="mob" title="Karte vergrößern">⤢</button>
-    </div>
-    <div id="mtnCard" class="fl">
-      <b>Höhe der Knoten</b>
-      <div class="seg" id="hSeg" style="margin-top:6px"><button data-v="g" class="on">g</button><button data-v="h">h</button><button data-v="f">f = g+h</button></div>
-      <label class="sl" style="margin:8px 0 0"><span>Skala</span><input id="hMul" type="range" min="0.2" max="2.5" step="0.05" value="1"></label>
-      <label class="ck" style="margin:6px 0 0"><input type="checkbox" id="autoRot"><span>Langsam drehen</span></label>
-      <p id="mtnHint"></p>
     </div>
     <div id="toast"></div>
     <div id="demoBadge" class="fl" style="display:none;left:10px;top:calc(62px + env(safe-area-inset-top,0px));padding:6px 10px;font-size:12.5px;max-width:230px"><b>Demo-Netz</b> – künstliche Straßen, nicht die echten. Tippe auf „Neu“ und lade nochmal.</div>
@@ -895,7 +888,7 @@ function loop(now){requestAnimationFrame(loop);var dt=Math.min(100,now-lastT);la
  if(reveal)stepReveal(now);
  if(run.on&&!run.paused){tickSearch(dt);if(now-(run.lastUI||0)>140){run.lastUI=now;updLive()}}
  if(carAnim)stepCar(now);
- if(viewMode==='mtn'&&$('#autoRot').checked&&!pointers.size&&!camAnim){cam.bearing+=dt*0.006;dirty=true}
+ if(false&&!pointers.size&&!camAnim){cam.bearing+=dt*0.006;dirty=true}
  if(ghosts.length||(altOn&&flashAlt>=0))dirty=true;
  if(dirty||inflight){dirty=false;render()}}
 requestAnimationFrame(loop);
@@ -1066,12 +1059,12 @@ function updUI(){var ph=phase(),main=$('#ctaMain'),stp=$('#ctaStep'),txt='';
  else if(ph===1){txt='Start und Ziel stehen. Jetzt werden alle Straßen rundherum geladen und in einen <b>Graphen</b> verwandelt: Kreuzungen werden Knoten, Straßenabschnitte Kanten.';main.textContent='Straßennetz laden'}
  else if(ph===1.5){txt='Der Graph steht. <b>'+algName()+'</b> sucht jetzt vom Start aus. Du kannst flüssig zuschauen oder Schritt für Schritt gehen.';main.textContent='▶ Suche starten';stp.style.display=''}
  else if(ph===2){txt=run.paused?'Pausiert. Mit „Schritt“ geht es einzeln weiter.':'<b>'+algName()+'</b> sucht … Orange = abgearbeitet, blau = Warteschlange.';main.textContent=run.paused?'▶ Weiter':'⏸ Pause';stp.style.display=''}
- else if(ph===3){if(S.found){txt=carAnim?$('#ctaText').innerHTML:'Fertig: <b>'+fCost(path.cost)+'</b>'+(G.crit==='time'?' ('+fDist(path.len)+')':'')+' nach <b>'+S.exp+'</b> abgearbeiteten Knoten. Probier jetzt Staus, ein anderes Verfahren oder die Ansicht ⛰ Gebirge.';main.textContent=carAnim?'⏹ Anhalten':'🚗 Route abfahren'}
+ else if(ph===3){if(S.found){txt=carAnim?$('#ctaText').innerHTML:'Fertig: <b>'+fCost(path.cost)+'</b>'+(G.crit==='time'?' ('+fDist(path.len)+')':'')+' nach <b>'+S.exp+'</b> abgearbeiteten Knoten. Probier jetzt Staus, Dijkstra im Vergleich oder die 3D-Ansicht.';main.textContent=carAnim?'⏹ Anhalten':'🚗 Route abfahren'}
   else{txt='Kein Weg gefunden.';main.textContent='▶ Nochmal suchen'}}
  if(G&&G.mode!==mode&&!busy){txt='Du hast „'+(mode==='car'?'Auto':'Zu Fuß')+'“ gewählt. Dafür braucht es ein anderes Straßennetz (z. B. Fußwege oder Einbahnstraßen).';main.textContent='Straßennetz neu laden';main.disabled=false;stp.style.display='none'}
  if(!carAnim||ph!==3)$('#ctaText').innerHTML=txt;
  $('#critWrap').style.display=mode==='car'?'':'none';renderFormula();
- $('#mtnCard').style.display=viewMode==='mtn'?'block':'none';$('#mtnHint').innerHTML=mtnHint()}
+ }
 function mtnHint(){if(!S)return 'Starte die Suche: Jeder besuchte Knoten wird nach oben gehoben.';
  return hMode==='g'?(alg==='dijkstra'?'Dijkstra: ein gleichmäßiger Kegel um den Start.':'Höhe = bisheriger Weg. A* baut nur einen schmalen Grat Richtung Ziel.'):hMode==='h'?'Höhe = Luftlinie zum Ziel. Ganz unten liegt das Ziel.':'Höhe = f. A* arbeitet von unten nach oben ab, bis zur Decke = Länge des besten Weges.'}
 function renderFormula(){if(!$('#formula'))return;var m='<mi>f</mi><mo>(</mo><mi>n</mi><mo>)</mo><mo>=</mo>',g='<mi>g</mi><mo>(</mo><mi>n</mi><mo>)</mo>',h='<mi>h</mi><mo>(</mo><mi>n</mi><mo>)</mo>',s;
@@ -1105,7 +1098,7 @@ seg_('#critSeg',function(v){crit=v;if(G&&G.mode==='car'){G.crit=v;if(S)resetSear
 seg_('#toolSeg',function(v){tool=v;$('#jamOpts').style.display=v==='jam'?'':'none';cv.className='tool-'+v;if(v!=='info'){selNode=-1;freeRL(selRL);selRL=null;$('#info').style.display='none';dirty=true}
  if(v==='jam'&&!G)toast('Lade zuerst das Straßennetz.');if(v==='info')toast('Tippe auf einen Knoten, um g, h und f zu sehen.')});
 seg_('#hSeg',function(v){hMode=v;rebuildHeights();updUI()});
-$('#hMul').oninput=function(){hMul=+this.value;dirty=true};
+
 $('#ghostCk').onchange=function(){ghostOn=this.checked;if(!ghostOn)killGhosts()};
 $('#altCk').onchange=function(){altOn=this.checked;dirty=true};
 $$('#tabs button').forEach(function(b){b.onclick=function(){$$('#tabs button').forEach(function(x){x.classList.toggle('on',x===b)});$$('.tab').forEach(function(t){t.classList.toggle('on',t.id==='tab-'+b.dataset.tab)})}});
