@@ -163,7 +163,6 @@ table.cmp th{font-size:12px;color:var(--mut);font-weight:600}
     <div class="tab on" id="tab-ctrl">
       <h2>Algorithmus</h2>
       <div class="seg" id="algSeg"><button data-v="dijkstra">Dijkstra</button><button data-v="astar" class="on">A*</button></div>
-      <div class="formula" id="formula"></div>
 
       <label class="ck"><input type="checkbox" id="ghostCk" checked><span><b>Konkurrenz-Wege zeigen</b><br><span class="muted">Blendet bei jedem Vergleich kurz den anderen Weg ein und zeigt, warum er verworfen oder ersetzt wird (bei hohem Tempo nur ein Teil).</span></span></label>
 
@@ -478,6 +477,18 @@ function overpass(q,ms,onTry){return new Promise(function(res,rej){
  timers.push(setTimeout(launch,4000));timers.push(setTimeout(launch,10000))})}
 var CACHE_V='osm2:';
 function cacheGet(k){try{var v=localStorage.getItem(CACHE_V+k);return v?JSON.parse(v):null}catch(e){return null}}
+var areas=[],IDX='osm2idx';
+function idxGet(){try{return JSON.parse(localStorage.getItem(IDX))||[]}catch(e){return []}}
+function idxPut(l){try{localStorage.setItem(IDX,JSON.stringify(l.slice(-40)))}catch(e){}}
+function covers(bb,a,b){var mg=0.0022,ml=mg/Math.cos(a.lat*PI/180);
+ return Math.min(a.lat,b.lat)-mg>=bb.s&&Math.max(a.lat,b.lat)+mg<=bb.n&&Math.min(a.lon,b.lon)-ml>=bb.w&&Math.max(a.lon,b.lon)+ml<=bb.e}
+function findArea(md,a,b){var i;
+ for(i=0;i<areas.length;i++)if(areas[i].md===md&&covers(areas[i].bb,a,b))return areas[i];
+ var l=idxGet();for(i=l.length-1;i>=0;i--){var e=l[i];if(e.md!==md||!covers(e.bb,a,b))continue;var d=cacheGet(e.k);
+  if(d){var ar={md:md,bb:e.bb,d:d};areas.unshift(ar);return ar}l.splice(i,1);idxPut(l)}
+ return null}
+function rememberArea(k,md,bb,d){areas.unshift({md:md,bb:bb,d:d});if(areas.length>6)areas.pop();cachePut(k,d);
+ var l=idxGet().filter(function(e){return e.k!==k});l.push({k:k,md:md,bb:bb});idxPut(l)}
 function cachePut(k,d){try{var s=JSON.stringify(d);if(s.length>4.5e6)return;
   for(var tries=0;tries<6;tries++){try{localStorage.setItem(CACHE_V+k,s);return}catch(e){var ks=[];for(var i=0;i<localStorage.length;i++){var kk=localStorage.key(i);if(kk&&kk.indexOf(CACHE_V)===0)ks.push(kk)}if(!ks.length)return;localStorage.removeItem(ks[0])}}}catch(e){}}
 
@@ -908,10 +919,10 @@ function loadGraph(){if(pts.length<2||busy)return;var a=pts[0],b=pts[1],d=hav(a.
  var md=mode,types=md==='car'?CAR:FOOT,flt=md==='car'?'["access"!~"^(no|private)$"]["motor_vehicle"!~"^(no|private)$"]["service"!~"^(parking_aisle|driveway|drive-through)$"]':'["access"!~"^(no|private)$"]["foot"!~"^no$"]';
  var bbs=bb.s.toFixed(4)+','+bb.w.toFixed(4)+','+bb.n.toFixed(4)+','+bb.e.toFixed(4);
  var q='[out:json][timeout:25];way["highway"~"^('+types+')$"]'+flt+'('+bbs+');out body geom qt;';
- var ck=md+':'+bbs,cached=cacheGet(ck);if(cached){busy=true;finishLoad(cached,md,bb,a,b);return}
+ var ck=md+':'+bbs,hit=findArea(md,a,b);if(hit){busy=true;hit.d.fromCache=true;finishLoad(hit.d,md,hit.bb,a,b);return}
  busy=true;loadFail=null;updUI();loading(true,'Lade echte Straßen von OpenStreetMap …');
  var tStart=performance.now(),tick=setInterval(function(){var sec=Math.round((performance.now()-tStart)/1000);loading(true,'Lade echte Straßen von OpenStreetMap … '+sec+' s'+(sec>4?' (frage weitere Server)':''))},500);
- overpass(q,30000).then(function(d){clearInterval(tick);slim(d);cachePut(ck,d);finishLoad(d,md,bb,a,b)},
+ overpass(q,30000).then(function(d){clearInterval(tick);slim(d);rememberArea(ck,md,bb,d);d.fromCache=false;finishLoad(d,md,bb,a,b)},
   function(){clearInterval(tick);busy=false;loading(false);loadFail={md:md,bb:bb,a:a,b:b};updUI();toast('Die OpenStreetMap-Server antworten gerade nicht.')})}
 function useDemo(){var f=loadFail;if(!f)return;loadFail=null;busy=true;finishLoad(demoData(f.bb.s,f.bb.w,f.bb.n,f.bb.e),f.md,f.bb,f.a,f.b)}
 function finishLoad(d,md,bb,a,b){
@@ -925,7 +936,7 @@ function finishLoad(d,md,bb,a,b){
    var f=fitLocal(x0,y0,x1,y1,-0.35);f.pitch=viewMode==='2d'?0:cam.pitch;flyTo(f,900);
    startReveal();updUI();
    $('#narr').innerHTML=(d.demo?'<b>Demo-Netz:</b> OpenStreetMap war gerade nicht erreichbar, deshalb siehst du ein künstliches Straßennetz. Der Algorithmus funktioniert genauso.<br>':'')+
-    'Aus <b>'+(d.elements?d.elements.length:0).toLocaleString('de-DE')+'</b> OSM-Elementen wurde ein Graph mit <b>'+G.n.toLocaleString('de-DE')+'</b> Knoten und <b>'+G.m.toLocaleString('de-DE')+'</b> Kanten. Nur Kreuzungen und Sackgassen sind Knoten, Kurvenpunkte gehören zur Kante.'+
+    (d.fromCache?'<b>Aus dem Zwischenspeicher:</b> Dieses Gebiet war schon geladen, deshalb ging es sofort. ':'')+'Aus <b>'+(d.elements?d.elements.length:0).toLocaleString('de-DE')+'</b> OSM-Elementen wurde ein Graph mit <b>'+G.n.toLocaleString('de-DE')+'</b> Knoten und <b>'+G.m.toLocaleString('de-DE')+'</b> Kanten. Nur Kreuzungen und Sackgassen sind Knoten, Kurvenpunkte gehören zur Kante.'+
     (md==='car'?' Einbahnstraßen sind gerichtete Kanten.':'');
    $('#demoBadge').style.display=d.demo?'':'none';
    dirty=true},30)}
@@ -953,7 +964,7 @@ function updUI(){var ph=phase(),main=$('#ctaMain'),stp=$('#ctaStep'),txt='';
  $('#mtnCard').style.display=viewMode==='mtn'?'block':'none';$('#mtnHint').innerHTML=mtnHint()}
 function mtnHint(){if(!S)return 'Starte die Suche: Jeder besuchte Knoten wird nach oben gehoben.';
  return hMode==='g'?(alg==='dijkstra'?'Dijkstra: ein gleichmäßiger Kegel um den Start.':'Höhe = bisheriger Weg. A* baut nur einen schmalen Grat Richtung Ziel.'):hMode==='h'?'Höhe = Luftlinie zum Ziel. Ganz unten liegt das Ziel.':'Höhe = f. A* arbeitet von unten nach oben ab, bis zur Decke = Länge des besten Weges.'}
-function renderFormula(){var m='<mi>f</mi><mo>(</mo><mi>n</mi><mo>)</mo><mo>=</mo>',g='<mi>g</mi><mo>(</mo><mi>n</mi><mo>)</mo>',h='<mi>h</mi><mo>(</mo><mi>n</mi><mo>)</mo>',s;
+function renderFormula(){if(!$('#formula'))return;var m='<mi>f</mi><mo>(</mo><mi>n</mi><mo>)</mo><mo>=</mo>',g='<mi>g</mi><mo>(</mo><mi>n</mi><mo>)</mo>',h='<mi>h</mi><mo>(</mo><mi>n</mi><mo>)</mo>',s;
  if(alg==='dijkstra')s=m+g;else if(alg==='greedy')s=m+h;else s=m+g+'<mo>+</mo>'+(W!==1?'<mn>'+nf(W,1)+'</mn><mo>·</mo>':'')+h;
  var hd=(G?G.crit:(mode==='car'?crit:'dist'))==='time'?'<math><mi>h</mi><mo>=</mo><mfrac><mtext>Luftlinie</mtext><msub><mi>v</mi><mtext>max</mtext></msub></mfrac></math>':'h = Luftlinie zum Ziel';
  $('#formula').innerHTML='<math display="block">'+s+'</math><small>'+(alg==='dijkstra'?'g = schon gefahrene Strecke. Ohne Schätzung, deshalb kreisförmig.':alg==='greedy'?hd+'. Nur die Schätzung zählt, schnell aber nicht immer optimal.':'g = schon gefahren · '+hd+(W>1?' · w > 1: schneller, aber evtl. Umweg':''))+'</small>'}
