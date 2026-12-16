@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>A*-Algorithmus auf OpenStreetMap</title>
+<meta name="claude:search" content="Interaktive Karte, auf der man Start und Ziel anklickt. Das Straßennetz wird in Knoten und Kanten umgewandelt und der A*-Algorithmus (oder Dijkstra) Schritt für Schritt animiert. Ähnlich wie ein Routenplaner-Lernspiel; ohne OpenStreetMap-Zugriff nutzt sie ein Demo-Netz.">
+<style>
+  html{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+  :root[data-theme=dark]{--bg:#1c1c1e;--fg:#f2f2f2;--card:#2c2c2e}
+  .leaflet-pane,.leaflet-tile,.leaflet-tile-container,.leaflet-pane>svg,.leaflet-pane>canvas,.leaflet-layer{position:absolute;left:0;top:0}
+  .leaflet-container{overflow:hidden;touch-action:none;background:#d9dde3;position:relative}
+  .leaflet-tile{user-select:none;visibility:hidden}.leaflet-tile-loaded{visibility:inherit}
+  .leaflet-container img.leaflet-tile{max-width:none!important}
+  .leaflet-container .leaflet-overlay-pane svg{max-width:none!important}
+  .leaflet-zoom-animated{transform-origin:0 0}
+  .leaflet-zoom-anim .leaflet-zoom-animated{transition:transform .25s cubic-bezier(0,0,.25,1)}
+  .leaflet-zoom-anim .leaflet-tile,.leaflet-pan-anim .leaflet-tile{transition:none}
+  .leaflet-tile-pane{z-index:200}.leaflet-overlay-pane{z-index:400}.leaflet-tooltip-pane{z-index:650}
+  .leaflet-tooltip{position:absolute;padding:2px 7px;background:#fff;color:#222;border-radius:4px;white-space:nowrap;font-weight:600;pointer-events:none}
+  :root{--bg:#fff;--fg:#1c1c1e;--card:#f3f4f6;--acc:#2563eb}
+  @media(prefers-color-scheme:dark){:root{--bg:#1c1c1e;--fg:#f2f2f2;--card:#2c2c2e}}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px/1.4 system-ui,sans-serif}
+  body{display:flex;flex-direction:column}
+  #panel{padding:8px;background:var(--card);display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  button,select{font:inherit;padding:6px 10px;border-radius:8px;border:1px solid #9994;background:var(--bg);color:var(--fg)}
+  button.main{background:var(--acc);color:#fff;border:0}
+  button:disabled{opacity:.4}
+  label{display:flex;gap:4px;align-items:center}
+  #status{width:100%;font-size:13px}
+  #map{flex:1;min-height:300px}
+  .legend{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;width:100%}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:3px}
+</style>
+</head>
+<body>
+<div id="panel">
+  <button id="bGraph" class="main" disabled>1. Graph laden</button>
+  <button id="bRun" class="main" disabled>2. A* starten</button>
+  <button id="bPause" disabled>Pause</button>
+  <button id="bReset">Zurücksetzen</button>
+  <button onclick="map.zoomIn()">+</button><button onclick="map.zoomOut()">−</button>
+  <select id="mode"><option value="car">Auto</option><option value="foot">Fußgänger</option></select>
+  <select id="algo"><option value="astar">A* (Luftlinie)</option><option value="dijkstra">Dijkstra (h = 0)</option></select>
+  <label>Tempo <input id="speed" type="range" min="1" max="100" value="8"></label>
+  <select id="tool"><option value="off">Stau-Werkzeug: aus</option><option value="paint">Stau malen</option><option value="erase">Stau löschen</option></select>
+  <select id="factor"><option value="3">Stau ×3</option><option value="10" selected>Stau ×10</option><option value="1000">Sperrung</option></select>
+  <label>Radius <input id="rad" type="range" min="40" max="400" value="150"></label>
+  <button id="bJam">Alle Staus weg</button>
+  <div id="status">Klicke auf die Karte: erst den <b>Startpunkt</b>, dann den <b>Endpunkt</b>.</div>
+  <div class="legend">
+    <span><i style="background:#9ca3af"></i>Knoten/Kanten</span>
+    <span><i style="background:#3b82f6"></i>Offene Liste (Rand)</span>
+    <span><i style="background:#f59e0b"></i>Abgearbeitet</span>
+    <span><i style="background:#dc2626"></i>Kürzester Weg</span>
+    <span><i style="background:#a21caf"></i>Stau (höheres Kantengewicht)</span>
+    <span>Karte © OpenStreetMap-Mitwirkende</span>
+  </div>
+</div>
+<div id="map"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const map = L.map('map', {preferCanvas:true,zoomControl:false,attributionControl:false}).setView([52.5200, 13.4050], 15);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© OpenStreetMap-Mitwirkende'}).addTo(map);
+const canvas = L.canvas({padding:.5});
+
+let pts = [], markers = [], graph = null, gLayer = L.layerGroup().addTo(map), jamLayer = L.layerGroup().addTo(map), aLayer = L.layerGroup().addTo(map);
+let run = null, timer = null, paused = false;
+
+function say(t){ $('status').innerHTML = t; }
+const hav = (a,b) => {
+  const R=6371000, r=Math.PI/180, dLa=(b.lat-a.lat)*r, dLo=(b.lon-a.lon)*r;
+  const x=Math.sin(dLa/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dLo/2)**2;
+  return 2*R*Math.asin(Math.sqrt(x));
+};
+
+map.on('click', e => {
+  if (graph) { if (!run || run.done) jam(e.latlng); return; }
+  if (pts.length >= 2) return;
+  pts.push(e.latlng);
+  markers.push(L.circleMarker(e.latlng,{radius:9,color:pts.length===1?'#16a34a':'#dc2626',fillOpacity:.9}).addTo(map).bindTooltip(pts.length===1?'Start':'Ziel',{permanent:true,direction:'top'}));
+  if (pts.length===1) say('Jetzt den <b>Endpunkt</b> anklicken.');
+  else { say('Bereit: „Graph laden“ wandelt die Straßen in Knoten und Kanten um.'); $('bGraph').disabled=false; }
+});
+
+$('bReset').onclick = reset;
+function reset(){
+  clearInterval(timer); run=null; graph=null; pts=[]; paused=false;
+  markers.forEach(m=>m.remove()); markers=[];
+  gLayer.clearLayers(); jamLayer.clearLayers(); aLayer.clearLayers();
+  $('bGraph').disabled=true; $('bRun').disabled=true; $('bPause').disabled=true;
+  say('Klicke auf die Karte: erst den <b>Startpunkt</b>, dann den <b>Endpunkt</b>.');
+}
+
+$('bGraph').onclick = async () => {
+  const [a,b] = pts, d = hav(a,b);
+  if (d > 6000) return say('Start und Ziel sind zu weit auseinander (max. ca. 6 km).');
+  const pad = Math.max(0.003, Math.abs(a.lat-b.lat)*0.3, Math.abs(a.lng-b.lng)*0.3*0.6);
+  const s=Math.min(a.lat,b.lat)-pad, n=Math.max(a.lat,b.lat)+pad, w=Math.min(a.lng,b.lng)-pad*1.6, e=Math.max(a.lng,b.lng)+pad*1.6;
+  const car='motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|living_street|service|road';
+  const foot='trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian|footway|path|steps|track|cycleway|road';
+  const types = $('mode').value==='car' ? car : foot;
+  const q = `[out:json][timeout:25];way["highway"~"^(${types})$"](${s},${w},${n},${e});(._;>;);out skel qt;`;
+  $('bGraph').disabled=true; say('Lade Straßendaten von OpenStreetMap (Overpass) …');
+  try{
+    const ctl=new AbortController(), to=setTimeout(()=>ctl.abort(),15000);
+    const r = await fetch('https://overpass-api.de/api/interpreter', {method:'POST', body:'data='+encodeURIComponent(q), signal:ctl.signal});
+    clearTimeout(to);
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    buildGraph((await r.json()).elements);
+  }catch(err){
+    buildGraph(demoNet(s,w,n,e));
+    say('<b>Demo-Netz</b>: OpenStreetMap ist hier nicht erreichbar. '+$('status').innerHTML);
+  }
+};
+
+function demoNet(s,w,n,e){
+  const N=24, els=[], id=(i,j)=>i*N+j+1;
+  let x=7; const rnd=()=>(x=(x*16807)%2147483647)/2147483647;
+  for(let i=0;i<N;i++)for(let j=0;j<N;j++)els.push({type:'node',id:id(i,j),lat:s+(n-s)*(i+(rnd()-.5)*.6)/(N-1),lon:w+(e-w)*(j+(rnd()-.5)*.6)/(N-1)});
+  for(let i=0;i<N;i++)for(let j=0;j<N;j++){
+    if(j<N-1&&rnd()<.85)els.push({type:'way',nodes:[id(i,j),id(i,j+1)]});
+    if(i<N-1&&rnd()<.85)els.push({type:'way',nodes:[id(i,j),id(i+1,j)]});
+    if(i<N-1&&j<N-1&&rnd()<.12)els.push({type:'way',nodes:[id(i,j),id(i+1,j+1)]});
+  }
+  return els;
+}
+
+function buildGraph(els){
+  const nodes = new Map(), ways = [];
+  els.forEach(x => { if(x.type==='node') nodes.set(x.id,{id:x.id,lat:x.lat,lon:x.lon,adj:[]}); else if(x.type==='way') ways.push(x.nodes); });
+  let edges = 0; const elist = [];
+  const lines = [];
+  ways.forEach(nd => {
+    const line=[];
+    for(let i=0;i<nd.length;i++){
+      const u=nodes.get(nd[i]); if(!u) continue;
+      line.push([u.lat,u.lon]);
+      if(i>0){ const v=nodes.get(nd[i-1]); if(!v) continue; const w=hav(u,v), ed={a:u,b:v,base:w,f:1}; u.adj.push([v,w,ed]); v.adj.push([u,w,ed]); elist.push(ed); edges++; }
+    }
+    lines.push(line);
+  });
+  const used=[...nodes.values()].filter(n=>n.adj.length);
+  graph={nodes:used, edges, elist};
+  gLayer.clearLayers(); jamLayer.clearLayers();
+  lines.forEach(l=>L.polyline(l,{color:'#9ca3af',weight:1.5,renderer:canvas,interactive:false}).addTo(gLayer));
+  if(used.length<6000) used.forEach(n=>L.circleMarker([n.lat,n.lon],{radius:2,color:'#6b7280',weight:0,fillOpacity:.9,renderer:canvas,interactive:false}).addTo(gLayer));
+  const near = p => used.reduce((best,n)=>{const d=hav({lat:p.lat,lon:p.lng},n);return d<best.d?{d,n}:best},{d:Infinity}).n;
+  $('tool').value='paint'; graph.start=near(pts[0]); graph.goal=near(pts[1]);
+  [graph.start,graph.goal].forEach((n,i)=>L.circleMarker([n.lat,n.lon],{radius:7,color:i?'#dc2626':'#16a34a',fillOpacity:1,renderer:canvas,interactive:false}).addTo(gLayer));
+  say(`Graph: <b>${used.length}</b> Knoten, <b>${edges}</b> Kanten (als ungerichtet behandelt). Start/Ziel wurden auf den nächsten Knoten gesetzt. Tippe auf die Karte, um einen <b>Stau</b> zu malen (Kante wird teurer).`);
+  $('bRun').disabled=false;
+}
+
+function drawJam(){
+  jamLayer.clearLayers();
+  graph.elist.forEach(ed=>{ if(ed.f>1) L.polyline([[ed.a.lat,ed.a.lon],[ed.b.lat,ed.b.lon]],{color:'#a21caf',weight:ed.f>=1000?7:5,opacity:ed.f>=1000?1:.75,renderer:canvas,interactive:false}).addTo(jamLayer); });
+}
+function jam(ll){
+  const tool=$('tool').value;
+  if(tool==='off') return say('Wähle oben „Stau malen“, dann tippe auf die Karte.');
+  const R=+$('rad').value, f=tool==='paint'?+$('factor').value:1; let c=0;
+  graph.elist.forEach(ed=>{ const m={lat:(ed.a.lat+ed.b.lat)/2,lon:(ed.a.lon+ed.b.lon)/2}; if(hav(m,{lat:ll.lat,lon:ll.lng})<=R){ ed.f=f; c++; } });
+  drawJam();
+  const ring=L.circle(ll,{radius:R,color:'#a21caf',weight:1,fillOpacity:.08,interactive:false}).addTo(jamLayer);
+  setTimeout(()=>ring.remove(),700);
+  say(c+' Kanten '+(tool==='paint'?'mit Stau ×'+f+' belegt':'vom Stau befreit')+'. Starte A* (erneut), um die neue Route zu sehen.');
+}
+$('bJam').onclick=()=>{ if(!graph) return; graph.elist.forEach(e=>e.f=1); drawJam(); say('Alle Staus entfernt.'); };
+
+class Heap{
+  constructor(){this.a=[]}
+  get size(){return this.a.length}
+  push(f,n){const a=this.a;a.push([f,n]);let i=a.length-1;while(i>0){const p=(i-1)>>1;if(a[p][0]<=a[i][0])break;[a[p],a[i]]=[a[i],a[p]];i=p}}
+  pop(){const a=this.a,top=a[0],last=a.pop();if(a.length){a[0]=last;let i=0;for(;;){let l=2*i+1,r=l+1,m=i;if(l<a.length&&a[l][0]<a[m][0])m=l;if(r<a.length&&a[r][0]<a[m][0])m=r;if(m===i)break;[a[m],a[i]]=[a[i],a[m]];i=m}}return top}
+}
+
+$('bRun').onclick = () => {
+  aLayer.clearLayers(); clearInterval(timer);
+  const {start,goal}=graph, useH=$('algo').value==='astar';
+  const h = n => useH ? hav(n,goal) : 0;
+  run={g:new Map([[start,0]]),came:new Map(),open:new Heap(),closed:new Set(),front:new Map(),expanded:0,done:false};
+  run.open.push(h(start),start);
+  $('bRun').disabled=true; $('bGraph').disabled=true; $('bPause').disabled=false; paused=false; $('bPause').textContent='Pause';
+  timer=setInterval(tick,30);
+
+  function tick(){
+    if(paused||run.done) return;
+    const steps = +$('speed').value;
+    for(let k=0;k<steps && !run.done;k++) step();
+    say(`<b>${$('algo').selectedOptions[0].text}</b>: ${run.expanded} Knoten abgearbeitet, ${run.front.size} in der offenen Liste.`);
+  }
+  function step(){
+    if(!run.open.size){ run.done=true; clearInterval(timer); $('bRun').disabled=false; $('bPause').disabled=true; return say('Kein Weg gefunden (Start und Ziel liegen evtl. in getrennten Netzen).'); }
+    const [,u]=run.open.pop();
+    if(run.closed.has(u)) return;
+    run.closed.add(u); run.expanded++;
+    const fm=run.front.get(u); if(fm){fm.remove(); run.front.delete(u);}
+    const p=run.came.get(u);
+    if(p) L.polyline([[p.lat,p.lon],[u.lat,u.lon]],{color:'#f59e0b',weight:3,renderer:canvas,interactive:false}).addTo(aLayer);
+    if(u===goal) return finish();
+    for(const [v,,ed] of u.adj){
+      const ng=run.g.get(u)+ed.base*ed.f;
+      if(ng<(run.g.get(v)??Infinity)){
+        run.g.set(v,ng); run.came.set(v,u); run.open.push(ng+h(v),v);
+        if(!run.front.has(v)){
+          const m=L.circleMarker([v.lat,v.lon],{radius:3.5,color:'#3b82f6',weight:0,fillOpacity:.9,renderer:canvas,interactive:false}).addTo(aLayer);
+          run.front.set(v,m);
+        }
+      }
+    }
+  }
+  function finish(){
+    run.done=true; clearInterval(timer);
+    const path=[]; for(let n=goal;n;n=run.came.get(n)) path.push([n.lat,n.lon]);
+    L.polyline(path,{color:'#dc2626',weight:6,renderer:canvas,interactive:false}).addTo(aLayer);
+    let real=0; for(let n=goal;run.came.get(n);n=run.came.get(n)) real+=hav(n,run.came.get(n));
+    const cost=run.g.get(goal);
+    say(`Ziel erreicht! Weglänge: <b>${(real/1000).toFixed(2)} km</b>`+(cost>real*1.001?`, gewichtete Kosten mit Stau: <b>${(cost/1000).toFixed(2)}</b>`:'')+`. ${run.expanded} von ${graph.nodes.length} Knoten abgearbeitet.`);
+    $('bPause').disabled=true; $('bRun').disabled=false;
+  }
+};
+$('bPause').onclick = () => { paused=!paused; $('bPause').textContent=paused?'Weiter':'Pause'; };
+</script>
+</body>
+</html>

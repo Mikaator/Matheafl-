@@ -1,0 +1,8 @@
+{
+  "name": "matheafl",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public" },
+  "routes": [
+    { "pattern": "matheafl.mikaaaa.com", "custom_domain": true }
+  ]
+}
