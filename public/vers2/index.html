@@ -367,8 +367,10 @@ function mkProg(vs,fs,a0){var p=gl.createProgram();gl.attachShader(p,mkShader(gl
 var TILE_P=mkProg(
 'attribute vec2 a_uv;uniform mat4 u_mvp;uniform vec4 u_rect;uniform vec4 u_uvr;varying vec2 v_uv;\n'+
 'void main(){vec2 p=vec2(mix(u_rect.x,u_rect.z,a_uv.x),mix(u_rect.y,u_rect.w,a_uv.y));v_uv=vec2(mix(u_uvr.x,u_uvr.z,a_uv.x),mix(u_uvr.y,u_uvr.w,a_uv.y));gl_Position=u_mvp*vec4(p,0.0,1.0);}',
-'precision mediump float;uniform sampler2D u_tex;uniform float u_fade;uniform vec3 u_bg;varying vec2 v_uv;\n'+
-'void main(){vec4 c=texture2D(u_tex,v_uv);gl_FragColor=vec4(mix(c.rgb,u_bg,u_fade),1.0);}','a_uv');
+'precision mediump float;uniform sampler2D u_tex;uniform float u_fade;uniform float u_dk;uniform vec3 u_bg;varying vec2 v_uv;\n'+
+'void main(){vec3 c=texture2D(u_tex,v_uv).rgb;float L=dot(c,vec3(0.299,0.587,0.114));c=mix(c,vec3(L),0.45);\n'+
+'if(u_dk>0.5){float g=1.0-L;c=vec3(0.04,0.05,0.07)+g*vec3(0.42,0.46,0.54)+(c-vec3(L))*0.25;}\n'+
+'gl_FragColor=vec4(mix(c,u_bg,u_fade),1.0);}','a_uv');
 
 var LINE_P=mkProg(
 'attribute vec3 a_pos;attribute vec3 a_oth;attribute float a_side;attribute float a_state;attribute float a_jam;\n'+
@@ -462,10 +464,9 @@ function fitLocal(x0,y0,x1,y1,extra){var w=Math.max(60,x1-x0),h=Math.max(60,y1-y
  var z=Math.log(CIRC*O.k/(256*mpp))/Math.LN2;return {x:(x0+x1)/2/O.k+O.x,y:(y0+y1)/2/O.k+O.y,zoom:clamp(z+(extra||0),3,19)}}
 
 /* ================= Tiles ================= */
-var PROV={light:{u:function(z,x,y){return 'https://'+'abcd'[(x+y)&3]+'.basemaps.cartocdn.com/light_all/'+z+'/'+x+'/'+y+'@2x.png'},max:20,attr:'© OpenStreetMap-Mitwirkende · © CARTO'},
- dark:{u:function(z,x,y){return 'https://'+'abcd'[(x+y)&3]+'.basemaps.cartocdn.com/dark_all/'+z+'/'+x+'/'+y+'@2x.png'},max:20,attr:'© OpenStreetMap-Mitwirkende · © CARTO'},
+var PROV={
  osm:{u:function(z,x,y){return 'https://tile.openstreetmap.org/'+z+'/'+x+'/'+y+'.png'},max:19,attr:'© OpenStreetMap-Mitwirkende'}};
-var prov=DARK?'dark':'light', tiles=new Map(), inflight=0, tileFails=0, tileOK=0, tq=[];
+var prov='osm', tiles=new Map(), inflight=0, tileFails=0, tileOK=0, tq=[];
 function setProv(p){prov=p;tiles.forEach(function(t){if(t.tex)gl.deleteTexture(t.tex)});tiles.clear();$('#attrib').textContent=PROV[p].attr;dirty=true}
 $('#attrib').textContent=PROV[prov].attr;
 function getTile(z,x,y,want){var k=prov+'/'+z+'/'+x+'/'+y,t=tiles.get(k);if(!t&&want){t={z:z,x:x,y:y,k:k,st:0,used:0};tiles.set(k,t);tq.push(t)}if(t)t.used=frameNo;return t}
@@ -477,7 +478,7 @@ function loadTile(t){inflight++;t.st=1;var img=new Image();img.crossOrigin='anon
    catch(e){t.st=3;fail()}};
  img.onerror=function(){inflight--;if(myProv!==prov)return;t.st=3;fail()};
  img.src=PROV[prov].u(t.z,t.x,t.y)}
-function fail(){tileFails++;if(tileFails>10&&tileOK<3&&prov!=='osm'){tileFails=0;setProv('osm')}}
+function fail(){tileFails++}
 function gcTiles(){if(tiles.size<350)return;var a=[];tiles.forEach(function(t){a.push(t)});a.sort(function(p,q){return p.used-q.used});
  for(var i=0;i<a.length-280;i++){if(a[i].tex)gl.deleteTexture(a[i].tex);tiles.delete(a[i].k)}}
 function neededTiles(){
@@ -501,7 +502,7 @@ function neededTiles(){
 function drawTiles(fade){
  var need=neededTiles(),P=TILE_P,bg=DARK?[0.055,0.063,0.082]:[0.957,0.961,0.973];
  gl.useProgram(P.p);resetAttrs();arr(P.a.a_uv,quadBuf,2);gl.uniformMatrix4fv(P.u.u_mvp,false,new Float32Array(view.mvp));
- gl.uniform1f(P.u.u_fade,fade);gl.uniform3f(P.u.u_bg,bg[0],bg[1],bg[2]);gl.activeTexture(gl.TEXTURE0);gl.uniform1i(P.u.u_tex,0);
+ gl.uniform1f(P.u.u_fade,fade);gl.uniform1f(P.u.u_dk,DARK?1:0);gl.uniform3f(P.u.u_bg,bg[0],bg[1],bg[2]);gl.activeTexture(gl.TEXTURE0);gl.uniform1i(P.u.u_tex,0);
  need.sort(function(a,b){return a[0]-b[0]});
  for(var i=0;i<need.length;i++){var z=need[i][0],x=need[i][1],y=need[i][2],t=getTile(z,x,y,true),tt=t,u0=0,v0=0,sub=1;
   if(!t||t.st!==2){tt=null;for(var d=1;d<=6&&z-d>=0;d++){var at=getTile(z-d,x>>d,y>>d,false);if(at&&at.st===2){tt=at;sub=1/Math.pow(2,d);u0=(x-((x>>d)<<d))*sub;v0=(y-((y>>d)<<d))*sub;break}}}
@@ -1043,7 +1044,7 @@ $('#cmpRun').onclick=function(){if(!G){toast('Lade zuerst ein Straßennetz (Tab 
   ' Gewichtetes A* liegt dazwischen.</div><p class="muted">Tipp: Wähle oben im Tab „Live“ ein Verfahren und starte die Suche, dann siehst du den Unterschied auch auf der Karte.</p>';
  $('#cmpOut').innerHTML=h};
 
-window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').addEventListener&&matchMedia('(prefers-color-scheme: dark)').addEventListener('change',function(e){DARK=e.matches;if(prov!=='osm')setProv(DARK?'dark':'light');dirty=true});
+window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').addEventListener&&matchMedia('(prefers-color-scheme: dark)').addEventListener('change',function(e){DARK=e.matches;dirty=true});
 updUI();renderFormula();
 window.__dbg={get G(){return G},get S(){return S},cam:cam,get path(){return path},get alts(){return alts},setView:setView};
 })();
