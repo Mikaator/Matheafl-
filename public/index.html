@@ -727,7 +727,7 @@ function loadTiles(bb,md,prog){var TB=null;return ofmTemplate().then(function(tp
    L.feats.forEach(function(F){if(F.type!==2)return;var t=roadTags(fprops(L,F),md);if(!t)return;
     geomParts(F.geom).forEach(function(part){var g=part.map(function(q){return [ox+q[0]*sc,oy+q[1]*sc]});clipLine(g,ox,oy,ox+VE,oy+VE).forEach(function(c){lines.push({p:c,t:t,br:!!fprops(L,F).brunnel})})})})});
   if(lines.length<5)throw new Error('leer');var out=topoElements(lines);out.tb=TB;return out})}
-function loadBuildingTiles(bb){return ofmTemplate().then(function(tpl){var ts=tilesFor(bb);if(ts.length>25)throw new Error('zu groß');
+function loadBuildingTiles(bb){return ofmTemplate().then(function(tpl){var ts=tilesFor(bb);if(ts.length>64)throw new Error('zu groß');
   return Promise.all(ts.map(function(t){return getVT(tpl,t[0],t[1]).then(function(b){return [t,b]})}))})
  .then(function(res){var els=[];res.forEach(function(r){if(!r[1].byteLength)return;var tx=r[0][0],ty=r[0][1],L=decodeVT(r[1],['building']).building;if(!L)return;var sc=VE/L.ext,ox=tx*VE,oy=ty*VE;
    L.feats.forEach(function(F){if(F.type!==3)return;var p=fprops(L,F);if(p.hide_3d)return;var h=+p.render_height||9;
@@ -1078,11 +1078,13 @@ function earcut(p){var n=p.length,idx=[],tris=[],i;for(i=0;i<n;i++)idx.push(i);v
    if(cr(p[ia],p[ib],p[ic])<=1e-9)continue;var ok=true;for(var j=0;j<idx.length;j++){var q=idx[j];if(q===ia||q===ib||q===ic)continue;if(inT(p[q],p[ia],p[ib],p[ic])){ok=false;break}}
    if(!ok)continue;tris.push(ia,ib,ic);idx.splice(i,1);ear=true;break}if(!ear)break}
  if(idx.length===3)tris.push(idx[0],idx[1],idx[2]);else for(i=1;i+1<idx.length;i++)tris.push(idx[0],idx[i],idx[i+1]);return tris}
-function loadBuildings(){var W_=view.w,H_=view.h,c=ground(W_/2,H_/2);if(!c)return;var R_=Math.min(900,Math.max(250,view.mpp*Math.max(W_,H_)*0.8));
+function loadBuildings(quiet){var W_=view.w,H_=view.h,c=ground(W_/2,H_/2);if(!c)return;var R_=Math.min(900,Math.max(250,view.mpp*Math.max(W_,H_)*0.8));
  var a=localLL(c[0]-R_,c[1]-R_),b=localLL(c[0]+R_,c[1]+R_);
+ /* Ist ein Straßennetz geladen, kommen die Gebäude für genau diesen ganzen Bereich (gleiche Kacheln, kein neuer Download). */
+ var tb=G&&G.bbox?{s:G.bbox.s+1e-6,w:G.bbox.w+1e-6,n:G.bbox.n-1e-6,e:G.bbox.e-1e-6}:{s:a.lat,w:a.lon,n:b.lat,e:b.lon};
  var q='[out:json][timeout:25];way["building"]('+a.lat.toFixed(6)+','+a.lon.toFixed(6)+','+b.lat.toFixed(6)+','+b.lon.toFixed(6)+');out geom qt 12000;';
  loading(true,'Lade 3D-Gebäude …');
- loadBuildingTiles({s:a.lat,w:a.lon,n:b.lat,e:b.lon}).then(function(els){if(!els.length)throw new Error('leer');return {elements:els}}).catch(function(){return overpass(q,25000)}).then(function(d){loading(false);buildBlds(d.elements||[]);if(viewMode==='2d')setView('3d');toast((blds?blds.count:0)+' Gebäude geladen')})
+ loadBuildingTiles(tb).then(function(els){if(!els.length)throw new Error('leer');return {elements:els}}).catch(function(){return overpass(q,25000)}).then(function(d){loading(false);buildBlds(d.elements||[]);if(quiet)return;if(viewMode==='2d')setView('3d');toast((blds?blds.count:0)+' Gebäude geladen')})
  .catch(function(){loading(false);toast('Gebäude konnten nicht geladen werden (OpenStreetMap nicht erreichbar).');$('#bldBtn').classList.remove('on')})}
 function buildBlds(els){var out=[],cnt=0,L=[0.55,0.83];
  els.forEach(function(w){var gm=w.geometry;if(!gm||gm.length<4)return;var t=w.tags||{},h=parseFloat(t.height);if(!(h>0)){var lv=parseFloat(t['building:levels']);h=lv>0?lv*3.1+1:9}h=Math.min(h,250);
@@ -1184,7 +1186,7 @@ function useDemo(){var f=loadFail;if(!f)return;loadFail=null;busy=true;finishLoa
 function finishLoad(d,md,bb,a,b){
   loading(true,'Baue den Graphen …');setTimeout(function(){busy=false;loading(false);
    var g=buildGraph(d,md,bb);if(!g){toast('Hier wurden keine passenden Straßen gefunden.');updUI();return}if(d.tb)g.bbox=d.tb;
-   if(G)freeGraph();G=g;G.crit=md==='car'?crit:'dist';if(blds&&blds.els)buildBlds(blds.els);
+   if(G)freeGraph();G=g;G.crit=md==='car'?crit:'dist';if(blds){gl.deleteBuffer(blds.buf);blds=null;setTimeout(function(){loadBuildings(true)},50)}
    G.s=nearestVertex.apply(null,toLocal(a.lat,a.lon));G.t=nearestVertex.apply(null,toLocal(b.lat,b.lon));
    if(G.s===G.t){toast('Start und Ziel landen auf demselben Knoten – wähle sie weiter auseinander.')}
    G.D=hav(G.lat[G.s],G.lon[G.s],G.lat[G.t],G.lon[G.t]);S=null;path=null;
