@@ -243,6 +243,7 @@ body.pclosed.lb-host.lb-reveal #fNext,body.pclosed.lb-host.lb-draw #fNext{displa
 #demoBadge{top:calc(110px + env(safe-area-inset-top,0px))!important}
 .avm.moving>span{opacity:.85}
 .avm.moving>svg{animation:none}
+.vsign{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;border:2.5px solid #dc2626;background:#fff;color:#111827;font-size:10.5px;font-weight:700;margin:1px 1px 1px 0}
 </style>
 </head>
 <body>
@@ -314,6 +315,8 @@ body.pclosed.lb-host.lb-reveal #fNext,body.pclosed.lb-host.lb-draw #fNext{displa
       <div class="seg" id="modeSeg"><button data-v="car" class="on">🚗 Auto</button><button data-v="foot">🚶 Zu Fuß</button></div>
       <div id="critWrap"><h2>Optimieren nach</h2>
       <div class="seg" id="critSeg"><button data-v="dist" class="on">Kürzeste Strecke</button><button data-v="time">Kürzeste Zeit</button></div></div>
+      <h2>So entsteht das Kantengewicht</h2>
+      <div class="card" id="wInfo"></div>
 
       <h2>Werkzeug für Tipps auf die Karte</h2>
       <div class="seg" id="toolSeg"><button data-v="pts" class="on">📍 Start/Ziel</button><button data-v="jam">🚧 Stau</button><button data-v="info">🔍 Knoten</button></div>
@@ -325,7 +328,7 @@ body.pclosed.lb-host.lb-reveal #fNext,body.pclosed.lb-host.lb-draw #fNext{displa
         <label class="sl"><span>Pinsel</span><input id="jamR" type="range" min="30" max="400" value="120"><span id="jamRVal" class="muted" style="width:50px">120 m</span></label>
         <p class="muted">Tippe oder wische über Straßen. Ein Stau macht die Kante teurer (Kosten × Faktor). Dann die Suche neu starten.</p>
       </div>
-      <label class="ck"><input type="checkbox" id="wCk"><span><b>Kantengewichte anzeigen</b><br><span class="muted">Jede Straße zeigt ihre Kosten: Länge oder Fahrzeit, Stau schon eingerechnet. Je weiter du hineinzoomst, desto mehr Zahlen. Während der Suche sind die Kanten des aktuellen Knotens hervorgehoben, und am Ende die des kürzesten Weges.</span></span></label>
+      <label class="ck"><input type="checkbox" id="wCk"><span><b>Kantengewichte anzeigen</b><br><span class="muted">Jede Straße zeigt ihre Kosten: Länge oder Fahrzeit, Stau schon eingerechnet. Je weiter du hineinzoomst, desto mehr Zahlen. Bei „Kürzeste Zeit“ steht das Tempo daneben: rot umrandet = echtes Tempolimit, grau gestrichelt = geschätzt. Während der Suche sind die Kanten des aktuellen Knotens hervorgehoben, und am Ende die des kürzesten Weges.</span></span></label>
       <div id="info" class="card" style="display:none"></div>
 
       <h2>Legende</h2>
@@ -752,10 +755,13 @@ var ghostOn=true, altOn=true;
 /* ================= Graph build ================= */
 var CAR='motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|living_street|service|road';
 var FOOT='trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian|footway|path|steps|track|cycleway|road|primary_link|secondary_link|tertiary_link';
-var SPD={motorway:120,motorway_link:60,trunk:80,trunk_link:50,primary:50,primary_link:40,secondary:50,secondary_link:40,tertiary:45,tertiary_link:35,unclassified:40,residential:30,living_street:7,service:15,road:30};
-function speedOf(t){var m=t.maxspeed,v=null;if(m){var r=/^(\d+(?:\.\d+)?)\s*(mph)?/.exec(m);if(r){v=parseFloat(r[1])*(r[2]?1.609:1)}
-  else if(/urban/.test(m))v=50;else if(/rural/.test(m))v=100;else if(/zone:?30/.test(m))v=30;else if(/zone:?20/.test(m))v=20;else if(/living|walk/.test(m))v=7;else if(m==='none')v=130}
- if(!v||v<3)v=SPD[t.highway]||30;return v/3.6}
+/* Typische Höchstgeschwindigkeit in km/h je Straßentyp, wenn OpenStreetMap kein Tempolimit kennt (Deutschland, innerorts 50) */
+var SPD={motorway:120,motorway_link:60,trunk:80,trunk_link:50,primary:50,primary_link:40,secondary:50,secondary_link:40,tertiary:50,tertiary_link:40,unclassified:50,residential:30,living_street:7,service:20,road:30};
+var HWN={motorway:'Autobahn',motorway_link:'Autobahn-Auffahrt',trunk:'Schnellstraße',trunk_link:'Schnellstraßen-Auffahrt',primary:'Hauptstraße',primary_link:'Hauptstraße (Abzweig)',secondary:'Landes-/Kreisstraße',secondary_link:'Landesstraße (Abzweig)',tertiary:'Verbindungsstraße',tertiary_link:'Verbindungsstraße (Abzweig)',unclassified:'Nebenstraße',residential:'Wohnstraße',living_street:'Spielstraße',service:'Zufahrt',road:'Straße'};
+function maxspeedKmh(m){if(!m)return null;m=String(m);var v=null,r=/^(\d+(?:\.\d+)?)\s*(mph)?/.exec(m);if(r)v=parseFloat(r[1])*(r[2]?1.609:1);
+ else if(/zone:?30/.test(m))v=30;else if(/zone:?20/.test(m))v=20;else if(/zone:?10/.test(m))v=10;else if(/urban/.test(m))v=50;else if(/rural/.test(m))v=100;else if(/living|walk/.test(m))v=7;else if(m==='none')v=130;
+ return v&&v>=3?v:null}
+function speedOf(t){return (maxspeedKmh(t.maxspeed)||SPD[t.highway]||30)/3.6}
 function onewayOf(t,md){if(md==='foot')return 0;var o=t.oneway;if(o==='yes'||o==='1'||o==='true')return 1;if(o==='-1'||o==='reverse')return -1;if(o==='no')return 0;
  if(t.junction==='roundabout'||t.junction==='circular'||t.highway==='motorway')return 1;return 0}
 
@@ -779,10 +785,10 @@ function buildGraph(data,md,bbox){
  var vid=new Map(),V=[];
  function vtx(id){var k=vid.get(id);if(k===undefined){var nd=nodes.get(id);k=V.length;vid.set(id,k);V.push({id:id,lat:nd.lat,lon:nd.lon})}return k}
  var E=[];
- ways.forEach(function(w){var L=w.nodes.length;if(L<2)return;var tg=w.tags||{},ow=onewayOf(tg,md),sp=speedOf(tg);
+ ways.forEach(function(w){var L=w.nodes.length;if(L<2)return;var tg=w.tags||{},ow=onewayOf(tg,md),sp=speedOf(tg),real=!!maxspeedKmh(tg.maxspeed),hw=tg.highway||'road';
   var st=w.nodes[0],ll=[st],len=0;
   for(var k=1;k<L;k++){var a=nodes.get(w.nodes[k-1]),b=nodes.get(w.nodes[k]);len+=hav(a.lat,a.lon,b.lat,b.lon);ll.push(w.nodes[k]);
-   if(use.get(w.nodes[k])>=2||k===L-1){var va=vtx(st),vb=vtx(w.nodes[k]);if(va!==vb&&len>0.01)E.push({a:va,b:vb,ll:ll,len:len,sp:sp,ow:ow});st=w.nodes[k];ll=[st];len=0}}});
+   if(use.get(w.nodes[k])>=2||k===L-1){var va=vtx(st),vb=vtx(w.nodes[k]);if(va!==vb&&len>0.01)E.push({a:va,b:vb,ll:ll,len:len,sp:sp,ow:ow,real:real,hw:hw});st=w.nodes[k];ll=[st];len=0}}});
  // largest component
  var par=new Int32Array(V.length);for(i=0;i<V.length;i++)par[i]=i;
  function find(x){while(par[x]!==x){par[x]=par[par[x]];x=par[x]}return x}
@@ -799,7 +805,8 @@ function buildGraph(data,md,bbox){
  for(i=0;i<n;i++){var p=toLocal(NV[i].lat,NV[i].lon);g.x[i]=p[0];g.y[i]=p[1];g.lat[i]=NV[i].lat;g.lon[i]=NV[i].lon}
  g.eA=new Int32Array(m);g.eB=new Int32Array(m);g.eLen=new Float64Array(m);g.eTime=new Float64Array(m);g.eJam=new Float64Array(m).fill(1);g.ePen=new Float64Array(m).fill(1);g.eOw=new Int8Array(m);g.ePts=[];
  var vmax=1,segs=0,deg=new Int32Array(n);
- NE.forEach(function(e,k){g.eA[k]=e.a;g.eB[k]=e.b;g.eLen[k]=e.len;g.eTime[k]=e.len/e.sp;g.eOw[k]=e.ow;if(e.sp>vmax)vmax=e.sp;
+ g.eSpd=new Float32Array(m);g.eReal=new Uint8Array(m);g.eHw=new Array(m);
+ NE.forEach(function(e,k){g.eA[k]=e.a;g.eB[k]=e.b;g.eLen[k]=e.len;g.eTime[k]=e.len/e.sp;g.eOw[k]=e.ow;g.eSpd[k]=e.sp*3.6;g.eReal[k]=e.real?1:0;g.eHw[k]=e.hw;if(e.sp>vmax)vmax=e.sp;
   var f=new Float64Array(e.ll.length*2);e.ll.forEach(function(id,q){var nd=nodes.get(id),pp=toLocal(nd.lat,nd.lon);f[q*2]=pp[0];f[q*2+1]=pp[1]});g.ePts.push(f);segs+=e.ll.length-1;deg[e.a]++;deg[e.b]++});
  g.vmax=vmax;g.deg=deg;g.segs=segs;
  // adjacency (CSR, directed)
@@ -953,7 +960,7 @@ function onDone(){run.on=false;
   toast('Ziel erreicht: '+fCost(path.cost));narrateDone()}
  else{$('#narr').innerHTML='<b>Kein Weg gefunden.</b> Start und Ziel sind in diesem Straßennetz nicht verbunden (z. B. wegen Einbahnstraßen oder Sperrungen).';toast('Kein Weg gefunden')}
  updUI();updLive();dirty=true}
-function narrateDone(){var p=path,h='<b>Fertig!</b> Der Zielknoten wurde aus der Warteschlange genommen. Damit steht fest: Kein anderer Weg kann kürzer sein'+(S.alg==='astar'&&W===1||S.alg==='dijkstra'?'':' <i>(bei '+algName()+' leider nicht garantiert)</i>')+'.<ul>'+
+function narrateDone(){var p=path,h='<b>Fertig!</b> Der Zielknoten wurde aus der Warteschlange genommen. Damit steht fest: Kein anderer Weg kann '+(G.crit==='time'?'schneller':'kürzer')+' sein'+(S.alg==='astar'&&W===1||S.alg==='dijkstra'?'':' <i>(bei '+algName()+' leider nicht garantiert)</i>')+'.<ul>'+
  '<li>Weg: <b>'+fDist(p.len)+'</b>'+(G.crit==='time'?' · Fahrzeit <b>'+fTime(p.time)+'</b>':'')+' · '+(p.vs.length-1)+' Kanten</li>'+
  (p.cost>(G.crit==='time'?p.time:p.len)*1.001?'<li>Kosten mit Stau: <b>'+fCost(p.cost)+'</b></li>':'')+
  '<li>'+S.exp+' Knoten abgearbeitet ('+nf(S.exp/G.n*100,0)+' % des Graphen)</li></ul>'+(alts.length?'<span class="muted">Unten bei „Warum nicht diese Wege?“ siehst du, warum die Alternativen verloren haben.</span>':'');
@@ -1021,6 +1028,49 @@ function render(){
  placeOverlay()}
 
 
+
+/* ================= Tempolimits & Gewichts-Erklärung ================= */
+var spdState={st:'none',n:0};
+function spdKey(){var b=G.bbox;return 'spd:'+b.s.toFixed(3)+','+b.w.toFixed(3)+','+b.n.toFixed(3)+','+b.e.toFixed(3)}
+function fetchMaxspeed(){if(!G||G.mode!=='car'||G.demo)return;var g0=G;
+ if(G.eReal.some(function(x){return x})){spdState={st:'osm',n:0};renderWInfo();return}
+ var key=spdKey(),c=cacheGet(key);if(c){applySpeeds(c,true);return}
+ spdState={st:'loading'};renderWInfo();var b=G.bbox;
+ var q='[out:json][timeout:25];way["highway"~"^('+CAR+')$"]["maxspeed"]('+b.s.toFixed(5)+','+b.w.toFixed(5)+','+b.n.toFixed(5)+','+b.e.toFixed(5)+');out tags geom qt;';
+ overpass(q,30000).then(function(d){if(G!==g0)return;var ws=(d.elements||[]).filter(function(w){return w.geometry&&w.tags&&w.tags.maxspeed}).map(function(w){
+   return {s:w.tags.maxspeed,g:w.geometry.map(function(q){return [Math.round(q.lat*1e6)/1e6,Math.round(q.lon*1e6)/1e6]})}});cachePut(key,ws);applySpeeds(ws,false)})
+ .catch(function(){if(G!==g0)return;spdState={st:'fail'};renderWInfo()})}
+function applySpeeds(ws,fromCache){ensureMid();var C=30,grid=new Map(),segs=[];
+ ws.forEach(function(w,wi){var v=maxspeedKmh(w.s);if(!v)return;var P=w.g.map(function(q){return toLocal(q[0],q[1])});
+  for(var i=0;i+1<P.length;i++){var a=P[i],b=P[i+1],si=segs.length;segs.push([a,b,v]);var x0=Math.floor(Math.min(a[0],b[0])/C),x1=Math.floor(Math.max(a[0],b[0])/C),y0=Math.floor(Math.min(a[1],b[1])/C),y1=Math.floor(Math.max(a[1],b[1])/C);
+   if((x1-x0+1)*(y1-y0+1)>200)continue;for(var gx=x0;gx<=x1;gx++)for(var gy=y0;gy<=y1;gy++){var k=gx+':'+gy,arr=grid.get(k);if(!arr)grid.set(k,arr=[]);arr.push(si)}}});
+ var hit=0,vmax=1;
+ for(var e=0;e<G.m;e++){var mx=G.eMx[e],my=G.eMy[e],dx=G.eDx[e],dy=G.eDy[e],arr=grid.get(Math.floor(mx/C)+':'+Math.floor(my/C)),best=null,bd=36;
+  if(arr)for(var j=0;j<arr.length;j++){var sg=segs[arr[j]],a=sg[0],b=sg[1],sx=b[0]-a[0],sy=b[1]-a[1],L2=sx*sx+sy*sy;if(!L2)continue;var L=Math.sqrt(L2);
+   if(Math.abs((sx*dx+sy*dy)/L)<0.85)continue;var t=clamp(((mx-a[0])*sx+(my-a[1])*sy)/L2,0,1),px=a[0]+t*sx-mx,py=a[1]+t*sy-my,d=px*px+py*py;if(d<bd){bd=d;best=sg}}
+  if(best){G.eSpd[e]=best[2];G.eReal[e]=1;hit++}G.eTime[e]=G.eLen[e]/(G.eSpd[e]/3.6);if(G.eSpd[e]/3.6>vmax)vmax=G.eSpd[e]/3.6}
+ G.vmax=vmax;spdState={st:'osm',n:hit};
+ if(S&&G.crit==='time'){resetSearch();if(!fromCache)toast('Echte Tempolimits geladen – starte die Suche neu.')}else if(!fromCache&&G.crit==='time')toast('Echte Tempolimits aus OpenStreetMap geladen');
+ renderWInfo();dirty=true}
+var MF=function(a,b){return '<mfrac><mrow>'+a+'</mrow><mrow>'+b+'</mrow></mfrac>'};
+function renderWInfo(){var el=$('#wInfo');if(!el)return;var md=G?G.mode:mode,cr=G?G.crit:(mode==='car'?crit:'dist'),h='';
+ var jam='<p class="muted" style="margin:8px 0 0">Ein Stau multipliziert das Gewicht: <math><msup><mi>w</mi><mo>′</mo></msup><mo>=</mo><mi>k</mi><mo>·</mo><mi>w</mi></math>.</p>';
+ if(md==='foot'){el.innerHTML='<div class="formula" style="margin-top:0"><math display="block"><mi>w</mi><mo>=</mo><mi>ℓ</mi></math><small>Gewicht = Länge der Straße</small></div><p style="margin:0">Zu Fuß zählt <b>nur die Strecke</b>. Tempolimits spielen keine Rolle, Einbahnstraßen auch nicht – man darf sie in beide Richtungen gehen.</p>'+jam;return}
+ if(cr==='dist'){el.innerHTML='<div class="formula" style="margin-top:0"><math display="block"><mi>w</mi><mo>=</mo><mi>ℓ</mi></math><small>Gewicht = Länge der Straße</small></div><p style="margin:0">Bei „Kürzeste Strecke“ ignoriert das Navi Tempolimits und sucht nur den kürzesten Weg – Einbahnstraßen gelten aber. Stell auf <b>„Kürzeste Zeit“</b>, dann fließen die Tempolimits ins Gewicht ein.</p>'+jam;return}
+ h+='<div class="formula" style="margin-top:0"><math display="block"><mi>w</mi><mo>=</mo>'+MF('<mi>ℓ</mi>','<mi>v</mi>')+'</math><small>Gewicht = Fahrzeit = Länge ÷ erlaubte Geschwindigkeit</small></div>';
+ if(G){ensureMid();var ex=-1,bl=0;for(var e=0;e<G.m;e++){if(G.eLen[e]>bl&&G.eLen[e]<400&&G.eSpd[e]<=50){bl=G.eLen[e];ex=e}}
+  if(ex>=0){var l=G.eLen[ex],v=G.eSpd[ex],vm=v/3.6;h+='<p style="margin:0 0 6px">Beispiel: '+HWN[G.eHw[ex]]+' mit '+Math.round(l)+' m und Tempo '+Math.round(v)+':</p><div class="formula" style="font-size:15px"><math display="block"><mi>w</mi><mo>=</mo>'+MF('<mn>'+Math.round(l)+'</mn><mtext> m</mtext>','<mn>'+Math.round(v)+'</mn><mtext> km/h</mtext>')+'<mo>=</mo>'+MF('<mn>'+Math.round(l)+'</mn><mtext> m</mtext>','<mn>'+nf(vm,2)+'</mn><mtext> m/s</mtext>')+'<mo>≈</mo><mn>'+nf(l/vm,1)+'</mn><mtext> s</mtext></math></div>'}
+  var st=spdState.st,tot=G.m,real=0;for(var e2=0;e2<G.m;e2++)if(G.eReal[e2])real++;
+  h+='<p style="margin:4px 0 8px">'+(st==='loading'?'<span class="spin" style="display:inline-block;width:12px;height:12px;border-width:2px;vertical-align:-1px"></span> Lade echte Tempolimits aus OpenStreetMap …':
+   real?'<b>'+nf(real/tot*100,0)+' %</b> der Straßen haben ein echtes Tempolimit aus OpenStreetMap, der Rest ist nach Straßentyp geschätzt.':
+   st==='fail'?'Echte Tempolimits konnten nicht geladen werden (Server überlastet). Alle Werte sind nach Straßentyp geschätzt.':'Tempolimits nach Straßentyp geschätzt.')+'</p>';
+  var by={};for(var e3=0;e3<G.m;e3++){var k=G.eHw[e3]||'road',o=by[k]||(by[k]={n:0,r:0,sp:{},len:0});o.n++;o.len+=G.eLen[e3];if(G.eReal[e3])o.r++;var sv=Math.round(G.eSpd[e3]);o.sp[sv]=(o.sp[sv]||0)+G.eLen[e3]}
+  var rows=Object.keys(by).sort(function(a,b){return (SPD[b]||0)-(SPD[a]||0)||by[b].len-by[a].len});
+  h+='<table class="cmp"><tr><th>Straßentyp</th><th>Tempo</th><th>Anteil echt</th></tr>'+rows.map(function(k){var o=by[k],sps=Object.keys(o.sp).map(Number).sort(function(a,b){return o.sp[b]-o.sp[a]}).slice(0,3);
+   return '<tr><td>'+(HWN[k]||k)+'<br><span class="muted">'+o.n+' Kanten</span></td><td>'+sps.map(function(x){return '<span class="vsign">'+x+'</span>'}).join(' ')+'</td><td>'+nf(o.r/o.n*100,0)+' %</td></tr>'}).join('')+'</table>';
+  h+='<p class="muted" style="margin:8px 0 0">Damit A* exakt bleibt, wird die Luftlinie durch die höchste Geschwindigkeit im Netz geteilt: <math><mi>h</mi><mo>=</mo>'+MF('<mtext>Luftlinie</mtext>','<mn>'+Math.round(G.vmax*3.6)+'</mn><mtext> km/h</mtext>')+'</math>. So überschätzt h die Restzeit nie.</p>'}
+ else h+='<p class="muted" style="margin:0">Lade ein Straßennetz, dann siehst du hier die Tempolimits.</p>';
+ el.innerHTML=h+jam}
 /* ================= Kantengewichte ================= */
 var showW=false,wcv=$('#wcv'),wctx=wcv.getContext('2d');
 function setW(on){showW=on;$('#wCk').checked=on;$('#wBtn').classList.toggle('on',on);wcv.style.display=on?'':'none';dirty=true;if(on&&!G)toast('Lade zuerst ein Straßennetz – dann erscheinen die Kantengewichte.')}
@@ -1041,15 +1091,18 @@ function drawWeights(){var W=Math.round(view.w*dpr),H=Math.round(view.h*dpr);if(
  function label(e,prio){var p=project(G.eMx[e],G.eMy[e],0);if(!p||p[0]<-20||p[1]<-20||p[0]>view.w+20||p[1]>view.h+20)return;
   if(!prio){var pa=project(G.x[G.eA[e]],G.y[G.eA[e]],0),pb=project(G.x[G.eB[e]],G.y[G.eB[e]],0);if(!pa||!pb||Math.hypot(pa[0]-pb[0],pa[1]-pb[1])<minPx)return}
   var q=project(G.eMx[e]+G.eDx[e],G.eMy[e]+G.eDy[e],0),ang=q?Math.atan2(q[1]-p[1],q[0]-p[0]):0;if(ang>PI/2)ang-=PI;if(ang<-PI/2)ang+=PI;
-  var t=wTxt(e),jam=G.eJam[e]>1.01;if(jam)t+=G.eJam[e]>=999?' ⛔':' ×'+Math.round(G.eJam[e]);
-  wctx.font=prio?fontB:fontN;var w=wctx.measureText(t).width+8,cells=cell(p[0],p[1],w);
+  var t=wTxt(e),jam=G.eJam[e]>1.01;if(jam)t+=G.eJam[e]>=999?' ⛔':' ×'+Math.round(G.eJam[e]);var sgn=G.crit==='time'&&G.mode==='car';
+  wctx.font=prio?fontB:fontN;var tw=wctx.measureText(t).width,w=tw+8+(sgn?19:0),cells=cell(p[0],p[1],w);
   for(var i=0;i<cells.length;i++)if(occ.has(cells[i]))return;cells.forEach(function(c){occ.add(c)});
   wctx.save();wctx.translate(p[0],p[1]);wctx.rotate(ang);
   var col=prio===2?'#dc2626':prio===3?'#2563eb':jam?'#a21caf':(dark?'#d1d5db':'#374151');
   if(prio){wctx.fillStyle=dark?'rgba(23,26,33,.92)':'rgba(255,255,255,.95)';wctx.strokeStyle=col;wctx.lineWidth=1.4;var hw=w/2,hh=9;
    wctx.beginPath();if(wctx.roundRect)wctx.roundRect(-hw,-hh,w,hh*2,6);else wctx.rect(-hw,-hh,w,hh*2);wctx.fill();wctx.stroke()}
   else{wctx.lineWidth=3;wctx.strokeStyle=dark?'rgba(14,16,21,.9)':'rgba(255,255,255,.92)';wctx.lineJoin='round';wctx.textAlign='center';wctx.textBaseline='middle';wctx.strokeText(t,0,0.5)}
-  wctx.fillStyle=col;wctx.textAlign='center';wctx.textBaseline='middle';wctx.fillText(t,0,0.5);wctx.restore();cnt++}
+  wctx.fillStyle=col;wctx.textAlign='center';wctx.textBaseline='middle';wctx.fillText(t,sgn?-9.5:0,0.5);
+  if(sgn){var sx=tw/2+1,real=G.eReal[e];wctx.beginPath();wctx.arc(sx,0,8,0,PI*2);wctx.fillStyle='#fff';wctx.fill();wctx.lineWidth=2;wctx.strokeStyle=real?'#dc2626':'#9ca3af';if(!real)wctx.setLineDash([2.4,1.6]);wctx.stroke();wctx.setLineDash([]);
+   wctx.fillStyle='#111827';wctx.font='700 8px -apple-system,system-ui,sans-serif';wctx.fillText(String(Math.round(G.eSpd[e])),sx,0.6)}
+  wctx.restore();cnt++}
  order.forEach(function(e){label(e,pri.get(e))});
  for(var e=0;e<G.m&&cnt<420;e++){if(!pri.has(e))label(e,0)}}
 /* ================= HTML overlay ================= */
@@ -1234,6 +1287,7 @@ function finishLoad(d,md,bb,a,b){
     (d.fromCache?'<b>Aus dem Zwischenspeicher:</b> Dieses Gebiet war schon geladen, deshalb ging es sofort. ':'')+'Aus <b>'+(d.elements?d.elements.length:0).toLocaleString('de-DE')+'</b> OSM-Elementen wurde ein Graph mit <b>'+G.n.toLocaleString('de-DE')+'</b> Knoten und <b>'+G.m.toLocaleString('de-DE')+'</b> Kanten. Nur Kreuzungen und Sackgassen sind Knoten, Kurvenpunkte gehören zur Kante.'+
     (md==='car'?' Einbahnstraßen sind gerichtete Kanten.':'');
    $('#demoBadge').style.display=d.demo?'':'none';
+   spdState={st:'none'};renderWInfo();if(!LB)setTimeout(fetchMaxspeed,400);
    if(LB)lobbyOnGraph();
    dirty=true},30)}
 function freeGraph(){var g=G;[g.edgeBuf,g.eStBuf,g.eJamBuf,g.nPosBuf,g.nZBuf,g.nStBuf,g.treeBuf].forEach(function(b){gl.deleteBuffer(b)});clearSearchVis()}
@@ -1286,8 +1340,8 @@ $('#ctaReset').onclick=function(){resetAll();toast('Alles zurückgesetzt')};
 $('#speed').oninput=speedLabel;speedLabel();
 function seg_(id,cb){$$(id+' button').forEach(function(b){b.onclick=function(){$$(id+' button').forEach(function(x){x.classList.toggle('on',x===b)});cb(b.dataset.v)}})}
 seg_('#algSeg',function(v){alg=v;if(S)resetSearch();updUI()});
-seg_('#modeSeg',function(v){mode=v;if(v==='foot'){crit='dist';$$('#critSeg button').forEach(function(x){x.classList.toggle('on',x.dataset.v==='dist')})}updUI()});
-seg_('#critSeg',function(v){crit=v;if(G&&G.mode==='car'){G.crit=v;if(S)resetSearch()}updUI()});
+seg_('#modeSeg',function(v){mode=v;if(v==='foot'){crit='dist';$$('#critSeg button').forEach(function(x){x.classList.toggle('on',x.dataset.v==='dist')})}updUI();renderWInfo()});
+seg_('#critSeg',function(v){crit=v;if(G&&G.mode==='car'){G.crit=v;if(S)resetSearch()}updUI();renderWInfo();dirty=true});
 seg_('#toolSeg',function(v){tool=v;$('#jamOpts').style.display=v==='jam'?'':'none';cv.className='tool-'+v;if(v!=='info'){selNode=-1;freeRL(selRL);selRL=null;$('#info').style.display='none';dirty=true}
  if(v==='jam'&&!G)toast('Lade zuerst das Straßennetz.');if(v==='info')toast('Tippe auf einen Knoten, um g, h und f zu sehen.')});
 seg_('#hSeg',function(v){hMode=v;rebuildHeights();updUI()});
@@ -1714,7 +1768,7 @@ function lobbyOverlay(){if(LB&&RV.cnt&&S){var ce=$(RV.cnt.el);if(ce)ce.textConte
   .catch(function(){$('#joinErr').textContent='Diese Lobby gibt es nicht (mehr). Frag nach einem neuen QR-Code.';if(LB&&LB.role==='player'){leaveLobby();showJoin(c)}});
   var pid=lsGet('lbPlayer:'+c),nm=lsGet('lbName'),av=lsGet('lbAv');if(pid&&nm)enterLobby({role:'player',code:c,id:pid,name:nm,av:av});else showJoin(c)}})();
 
-updUI();renderFormula();
+updUI();renderFormula();renderWInfo();
 window.__dbg={proj:function(v){return project(G.x[v],G.y[v],0)},optVs:function(){return pathOf(runHidden('astar',1)).vs},via:function(f){var mx=(G.x[G.s]+G.x[G.t])/2,my=(G.y[G.s]+G.y[G.t])/2,dx=G.x[G.t]-G.x[G.s],dy=G.y[G.t]-G.y[G.s];var X=nearestVertex(mx-dy*f,my+dx*f);var t0=G.t;G.t=X;var p1=pathOf(runHidden('astar',1));G.t=t0;var s0=G.s;G.s=X;var p2=pathOf(runHidden('astar',1));G.s=s0;return p1.vs.concat(p2.vs.slice(1))},get LB(){return LB},get DR(){return DR},sp:function(a1,o1,a2,o2){var s0=G.s,t0=G.t,p1=toLocal(a1,o1),p2=toLocal(a2,o2);G.s=nearestVertex(p1[0],p1[1]);G.t=nearestVertex(p2[0],p2[1]);var d1=Math.hypot(G.x[G.s]-p1[0],G.y[G.s]-p1[1]),d2=Math.hypot(G.x[G.t]-p2[0],G.y[G.t]-p2[1]);var s=runHidden('dijkstra',1),c=s.found?s.g[G.t]:-1;G.s=s0;G.t=t0;return [c,d1,d2]},get G(){return G},get S(){return S},cam:cam,get path(){return path},get alts(){return alts},setView:setView};
 })();
 </script>
