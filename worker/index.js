@@ -89,7 +89,7 @@ export class Lobby extends DurableObject {
     if (u.pathname === '/init') {
       if (this.st) return new Response('exists', { status: 409 });
       const b = await req.json();
-      this.st = { code: b.code, hostToken: rand(24), route: b.route, phase: 'lobby', step: 0, players: {}, order: 0, created: Date.now(), drawStart: 0 };
+      this.st = { code: b.code, hostToken: rand(24), route: b.route, phase: 'lobby', step: 0, players: {}, order: 0, created: Date.now(), drawStart: 0, round: 0, scored: 0, opts: { multi: false, limit: 0 } };
       await this.save();
       await this.ctx.storage.setAlarm(Date.now() + LIFETIME_MS);
       return json({ code: b.code, hostToken: this.st.hostToken });
@@ -145,6 +145,8 @@ export class Lobby extends DurableObject {
     if (a.role === 'player' && st.players[a.id]) {
       const p = st.players[a.id];
       if (m.type === 'submit' && st.phase === 'draw') {
+        const lim = (st.opts && st.opts.limit) || 0;
+        if (lim && Date.now() - st.drawStart > lim * 1000 + 4000) { ws.send(JSON.stringify({ type: 'error', msg: 'Die Zeit ist abgelaufen' })); return; }
         if (!Array.isArray(m.geo) || m.geo.length < 2 || m.geo.length > 4000 || !isFinite(m.len) || m.len <= 0) return;
         const geo = m.geo.map((q) => [Math.round(+q[0] * 1e6) / 1e6, Math.round(+q[1] * 1e6) / 1e6]).filter((q) => isFinite(q[0]) && isFinite(q[1]));
         this.routes[a.id] = geo;
@@ -177,6 +179,7 @@ export class Lobby extends DurableObject {
       if (m.type === 'phase' && ['lobby', 'draw', 'reveal'].indexOf(m.phase) >= 0) {
         if (m.phase === 'draw' && st.phase !== 'draw') {
           st.drawStart = Date.now();
+          st.round = (st.round || 0) + 1;
           for (const id in st.players) { st.players[id].submitted = false; st.players[id].len = null; st.players[id].at = null; }
           this.routes = {};
           const keys = await this.ctx.storage.list({ prefix: 'r:' });
@@ -184,6 +187,32 @@ export class Lobby extends DurableObject {
         }
         st.phase = m.phase;
         st.step = Math.max(0, Math.min(999, m.step | 0));
+        await this.save();
+        this.broadcast();
+        return;
+      }
+      if (m.type === 'opts' && m.opts) {
+        const lim = [0, 30, 45, 60, 90, 120, 180].indexOf(m.opts.limit | 0) >= 0 ? m.opts.limit | 0 : 0;
+        st.opts = { multi: !!m.opts.multi, limit: lim };
+        await this.save();
+        this.broadcast();
+        return;
+      }
+      if (m.type === 'score' && m.pts && (m.round | 0) === st.round && st.scored !== st.round) {
+        for (const id in st.players) {
+          const v = Math.max(0, Math.min(5000, (m.pts[id] | 0)));
+          const p = st.players[id];
+          p.total = (p.total || 0) + v;
+          p.hist = (p.hist || []).concat([v]).slice(-50);
+        }
+        st.scored = st.round;
+        await this.save();
+        this.broadcast();
+        return;
+      }
+      if (m.type === 'resetScores') {
+        for (const id in st.players) { st.players[id].total = 0; st.players[id].hist = []; }
+        st.scored = st.round;
         await this.save();
         this.broadcast();
         return;
@@ -229,12 +258,12 @@ export class Lobby extends DurableObject {
       const p = st.players[id];
       const mine = a && a.id === id;
       return {
-        id, name: p.name, av: p.av, color: p.color, n: p.n || 0, submitted: p.submitted, online: online.has(id),
+        id, name: p.name, av: p.av, color: p.color, n: p.n || 0, submitted: p.submitted, online: online.has(id), total: p.total || 0, hist: p.hist || [],
         len: reveal || mine ? p.len : null, at: reveal ? p.at : null, edges: reveal ? p.edges : null,
         route: reveal || mine ? this.routes[id] || null : null
       };
     });
-    return JSON.stringify({ type: 'state', code: st.code, phase: st.phase, step: st.step, route: st.route, players, you: (a && a.id) || null, role: (a && a.role) || null, drawStart: st.drawStart, now: Date.now() });
+    return JSON.stringify({ type: 'state', code: st.code, phase: st.phase, step: st.step, route: st.route, players, you: (a && a.id) || null, role: (a && a.role) || null, drawStart: st.drawStart, now: Date.now(), round: st.round || 0, scored: st.scored || 0, opts: st.opts || { multi: false, limit: 0 } });
   }
 
   sendState(ws) {

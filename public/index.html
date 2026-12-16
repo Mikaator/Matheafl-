@@ -244,6 +244,31 @@ body.pclosed.lb-host.lb-reveal #fNext,body.pclosed.lb-host.lb-draw #fNext{displa
 .avm.moving>span{opacity:.85}
 .avm.moving>svg{animation:none}
 .vsign{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;border:2.5px solid #dc2626;background:#fff;color:#111827;font-size:10.5px;font-weight:700;margin:1px 1px 1px 0}
+
+#stage{border-top:4px solid var(--acc)}
+body.lb-host #stage h3{font-size:25px}
+.timer.low{color:var(--bad);animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:.55}}
+.ring{position:relative;width:86px;height:86px;flex:none}
+.ring svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
+.ring .rbg{fill:none;stroke:var(--line);stroke-width:8}
+.ring .rfg{fill:none;stroke:var(--acc);stroke-width:8;stroke-linecap:round;stroke-dasharray:282.7;stroke-dashoffset:0;transition:stroke-dashoffset .25s linear}
+.ring .timer{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:21px}
+.podium{display:flex;align-items:flex-end;justify-content:center;gap:10px;margin:8px 0 10px}
+.pd{display:flex;flex-direction:column;align-items:center;width:31%;max-width:150px}
+.pd.empty{visibility:hidden}
+.pd .who{display:flex;flex-direction:column;align-items:center;gap:3px;margin-bottom:6px;min-height:92px;justify-content:flex-end;text-align:center}
+.pd .who b{font-size:14.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pd .who span{font-size:13.5px;font-variant-numeric:tabular-nums;color:var(--mut);font-weight:600}
+.pd .blk{width:100%;border-radius:10px 10px 0 0;display:flex;align-items:flex-start;justify-content:center;padding-top:6px;font-weight:800;font-size:24px;color:#fff;overflow:hidden}
+.pd.p1 .blk{height:104px;background:#d4a017}.pd.p2 .blk{height:78px;background:#94a3b8}.pd.p3 .blk{height:58px;background:#b7791f}
+.pd.p1 .who b{font-size:16px}
+.pd.hid .who{visibility:hidden}.pd.hid .blk{background:var(--line)!important;color:var(--mut)}
+.pd.grow .blk{animation:grow .9s cubic-bezier(.2,.8,.2,1) both;animation-delay:var(--d,0s)}
+.pd.grow .who{animation:drop .5s ease-out both;animation-delay:calc(var(--d,0s) + .75s)}
+@keyframes grow{from{height:0;padding-top:0}}
+@keyframes drop{from{opacity:0;transform:translateY(-16px)}}
+.rk .v small.pts{display:block;color:var(--ok);font-weight:700;margin:0;text-align:right}
 </style>
 </head>
 <body>
@@ -1465,7 +1490,7 @@ function enterLobby(o){LB={role:o.role,code:o.code,token:o.token||null,id:o.id||
  document.body.classList.add('lobby');document.body.classList.toggle('lb-player',o.role==='player');document.body.classList.toggle('lb-host',o.role==='host');
  altOn=false;ghostOn=false;killGhosts();run.on=false;S=null;clearSearchVis();tool=o.role==='player'?'draw':'pts';
  if(G)lobbyOnGraph();lbConnect();renderLobby();dirty=true;
- clearInterval(lbTickT);lbTickT=setInterval(lobbyTick,500)}
+ clearInterval(lbTickT);lbTickT=setInterval(lobbyTick,250)}
 function leaveLobby(){if(!LB)return;LB.closed=true;try{LB.ws.close()}catch(e){}clearInterval(lbPingT);clearInterval(lbTickT);LB=null;DR=null;freeRL(drRL);drRL=null;rvClear();
  document.body.classList.remove('lobby','lb-player','lb-host','lb-reveal','lb-draw');setParam(null);altOn=$('#altCk').checked;ghostOn=$('#ghostCk').checked;tool='pts';
  $$('#toolSeg button').forEach(function(x){x.classList.toggle('on',x.dataset.v==='pts')});$('#stage').classList.remove('in','wide');$('#stage').innerHTML='';updUI();dirty=true}
@@ -1499,7 +1524,13 @@ function lobbyOnGraph(){if(!LB||!G)return;if(LB.pendingRoute){var pr=LB.pendingR
  if(LB.st){if(LB.st.phase==='draw'&&LB.role==='player'){var me=lbMe();if(!DR&&(!me||!me.submitted))drReset()}
   if(LB.st.phase==='reveal'){LB.beat=-1;rvGo(LB.st.step)}}
  renderLobby();dirty=true}
-function lobbyTick(){if(!LB||!LB.st)return;if(LB.st.phase==='draw'){var t=$('#lbTimer');if(t)t.textContent=fmtClock(Date.now()+LB.off-LB.st.drawStart);var t2=$('#stTimer');if(t2)t2.textContent=fmtClock(Date.now()+LB.off-LB.st.drawStart)}}
+function lobbyTick(){if(!LB||!LB.st)return;if(LB.st.phase!=='draw')return;var tl=timeLeft(),txt,low=false;
+ if(tl===null)txt=fmtClock(Date.now()+LB.off-LB.st.drawStart);else{txt=fmtClock(Math.max(0,tl)+999);low=tl<10500}
+ ['#lbTimer','#stTimer'].forEach(function(id){var t=$(id);if(t){t.textContent=txt;t.classList.toggle('low',low)}});
+ var ring=$('#stRing');if(ring&&tl!==null){var f=clamp(tl/(lbOpts().limit*1000),0,1);ring.style.strokeDashoffset=(1-f)*282.7;ring.style.stroke=low?'#dc2626':'var(--acc)'}
+ if(tl!==null&&tl<=0&&LB.tuRound!==LB.st.round){LB.tuRound=LB.st.round;
+  if(LB.role==='player'){var me=lbMe();if(DR&&G&&DR.vs[DR.vs.length-1]===G.t&&!(me&&me.submitted))drSubmit();renderLobby()}
+  else{toast('Zeit ist um!');setTimeout(function(){if(LB&&LB.st&&LB.st.phase==='draw')lbSend({type:'phase',phase:'reveal',step:0})},2500)}}}
 function fmtClock(ms){var s=Math.max(0,Math.floor(ms/1000));return Math.floor(s/60)+':'+(s%60<10?'0':'')+s%60}
 function chip(p,opt){opt=opt||{};return '<span class="pchip'+(p.online===false?' off':'')+(LB&&p.id===LB.st.you?' me':'')+'">'+avSVG(p.av,22)+esc(p.name)+(opt.status?(p.submitted?' <span class="ok">✓</span>':' <span class="muted">…</span>'):'')+(opt.kick?'<span class="x" data-kick="'+p.id+'" title="Entfernen">×</span>':'')+'</span>'}
 
@@ -1519,9 +1550,9 @@ function renderLobby(){if(!LB)return;var el=$('#lobbyUI'),st=LB.st,h='',ps=lbPla
   }else if(st.phase==='lobby'){
    h+='<div class="lb-qr" id="lbQr" title="Groß anzeigen">'+QR.svg(joinURL(st.code))+'</div><p class="muted" style="text-align:center;margin:6px 0 0">Scannen oder <b>'+esc(joinURL(st.code).replace(/^https?:\/\//,''))+'</b></p>';
    h+='<h2>Mitspieler ('+ps.length+')</h2><div class="pchips">'+(ps.length?ps.map(function(p){return chip(p,{kick:1})}).join(''):'<span class="muted">Noch niemand da.</span>')+'</div>';
-   h+='<div class="card"><p style="margin:0 0 10px">Alle zeichnen auf ihrem Handy den kürzesten Weg von <b>Start</b> nach <b>Ziel</b>, den sie finden. Danach deckst du Schritt für Schritt auf.</p><button class="btn primary" id="lbGo" style="width:100%"'+(ps.length&&G&&!busy?'':' disabled')+'>Zeichnen starten</button><button class="btn" id="rvPick" style="width:100%;margin-top:8px">Andere Strecke wählen</button></div>';
+   h+='<div class="card"><p style="margin:0 0 10px">Alle zeichnen auf ihrem Handy den kürzesten Weg von <b>Start</b> nach <b>Ziel</b>, den sie finden. Danach deckst du Schritt für Schritt auf.</p><button class="btn primary" id="lbGo" style="width:100%"'+(ps.length&&G&&!busy?'':' disabled')+'>Zeichnen starten</button><button class="btn" id="rvPick" style="width:100%;margin-top:8px">Andere Strecke wählen</button></div>'+optsCard();
   }else if(st.phase==='draw'){var sub=ps.filter(function(p){return p.submitted}).length;
-   h+='<div class="card"><div class="st-k">Zeichnen läuft</div><div class="timer" id="lbTimer">0:00</div><div class="progress"><i style="width:'+(ps.length?sub/ps.length*100:0)+'%"></i></div><p class="muted" style="margin:0">'+sub+' von '+ps.length+' abgegeben'+(sub&&sub===ps.filter(function(p){return p.online||p.submitted}).length?' · gleich geht es los':'')+'</p></div>';
+   h+='<div class="card"><div class="st-k">Runde '+(st.round||1)+' · '+(lbOpts().limit?'Zeitlimit '+lbOpts().limit+' s':'Zeichnen läuft')+'</div><div class="timer" id="lbTimer">0:00</div><div class="progress"><i style="width:'+(ps.length?sub/ps.length*100:0)+'%"></i></div><p class="muted" style="margin:0">'+sub+' von '+ps.length+' abgegeben'+(sub&&sub===ps.filter(function(p){return p.online||p.submitted}).length?' · gleich geht es los':'')+'</p></div>';
    h+='<div class="pchips">'+ps.map(function(p){return chip(p,{status:1,kick:1})}).join('')+'</div>';
    var openN=ps.length-sub;h+='<div class="card"><button class="btn primary" id="lbReveal" style="width:100%">'+(openN>0?'Jetzt aufdecken ('+openN+' zeichnen noch)':'Aufdecken')+'</button><p class="muted" style="margin:8px 0 0">Startet automatisch, sobald alle abgegeben haben. Du kannst aber jederzeit vorher aufdecken – wer noch nicht abgegeben hat, ist dann nicht in der Wertung.</p></div>';
    h+='<div class="lb-qr" id="lbQr" style="max-width:130px" title="Groß anzeigen">'+QR.svg(joinURL(st.code))+'</div>';
@@ -1531,7 +1562,9 @@ function renderLobby(){if(!LB)return;var el=$('#lobbyUI'),st=LB.st,h='',ps=lbPla
   h+=conn+gl_;
   if(st.phase==='lobby'){h+='<div class="card"><b>Du bist drin!</b><p class="muted" style="margin:4px 0 0">Gleich startet der Host. Dann zeichnest du mit dem Finger den kürzesten Weg von Start nach Ziel.</p></div><h2>Dabei ('+ps.length+')</h2><div class="pchips">'+ps.map(function(p){return chip(p)}).join('')+'</div>'}
   else if(st.phase==='draw'){var done=me&&me.submitted,atGoal=DR&&G&&DR.vs[DR.vs.length-1]===G.t;
-   if(done){h+='<div class="card"><b>Abgegeben ✓</b><p style="margin:4px 0 0">Deine Strecke: <b>'+fDist(me.len||0)+'</b></p><p class="muted" style="margin:4px 0 10px">Warte auf die anderen. Du kannst noch ändern, bis aufgedeckt wird.</p><button class="btn" id="drEdit" style="width:100%">Weg ändern</button></div>'}
+   var tUp=timeLeft()!==null&&timeLeft()<=0;
+   if(tUp&&!done){h+='<div class="card"><b>Zeit abgelaufen</b><p class="muted" style="margin:4px 0 0">Du warst nicht rechtzeitig am Ziel – diesmal leider keine Wertung. Gleich wird aufgedeckt.</p></div>'}
+   else if(done){h+='<div class="card"><b>Abgegeben ✓</b><p style="margin:4px 0 0">Deine Strecke: <b>'+fDist(me.len||0)+'</b></p><p class="muted" style="margin:4px 0 10px">Warte auf die anderen. Du kannst noch ändern, bis aufgedeckt wird.</p><button class="btn" id="drEdit" style="width:100%">Weg ändern</button></div>'}
    else{h+='<div class="card"><b>Finde den kürzesten Weg!</b><p class="muted" style="margin:4px 0 0">Fahr mit dem Finger die Straßen entlang, vom grünen Start bis zum roten Ziel. Zwei Finger verschieben die Karte.'+(G&&G.mode==='car'?' Achtung: Einbahnstraßen gelten.':'')+'</p>'+
     '<div class="mine"><div class="st-k">Deine Strecke</div><div class="big" id="drLen">'+fDist(DR?drLen():0)+'</div><div class="muted" id="drGoal">'+(atGoal?'Ziel erreicht – du kannst abgeben.':'Noch nicht am Ziel')+'</div></div>'+
     '<div class="drawbar"><button class="btn" id="drUndo">↶ Zurück</button><button class="btn" id="drClear">Neu anfangen</button><button class="btn primary" id="drSubmit"'+(atGoal?'':' disabled')+'>Abgeben</button></div>'+
@@ -1556,7 +1589,7 @@ function renderLobby(){if(!LB)return;var el=$('#lobbyUI'),st=LB.st,h='',ps=lbPla
  if(q('#drClear'))q('#drClear').onclick=function(){drReset();drChanged()};
  if(q('#drSubmit'))q('#drSubmit').onclick=drSubmit;
  if(q('#drEdit'))q('#drEdit').onclick=function(){lbSend({type:'unsubmit'});drReset()};
- rvBindPanel();if(LB.role==='player'&&LB.st.phase==='reveal')rvShowCard(false);
+ rvBindPanel();bindOpts();if(LB.role==='player'&&LB.st.phase==='reveal')rvShowCard(false);
  document.body.classList.toggle('lb-reveal',st.phase==='reveal');document.body.classList.toggle('lb-draw',st.phase==='draw');var fn=$('#fNext'),nb=RV.beats[LB.beat+1];
  if(st.phase==='draw'){fn.textContent='Jetzt aufdecken ›';fn.disabled=false}else{fn.textContent=nb?'Weiter: '+nb.t+' ›':'Fertig';fn.disabled=!nb}lobbyTick();renderLobbyStage()}
 
@@ -1565,20 +1598,43 @@ function pickTap(x,y){var g=ground(x,y);if(!g)return;var ll=localLL(g[0],g[1]);i
 function pickCommit(){var p=LB.pick;if(!p||p.length<2)return;var d=hav(p[0].lat,p[0].lon,p[1].lat,p[1].lon);
  if(d>6000){toast('Start und Ziel liegen zu weit auseinander (max. ca. 6 km).');return}if(d<60){toast('Start und Ziel liegen zu nah beieinander.');return}
  lbSend({type:'route',route:{s:p[0],t:p[1],mode:LB.pickMode||'car'}});LB.picking=false;LB.pick=null;toast('Neue Strecke – sie wird bei allen geladen');renderLobby()}
+
+function lbOpts(){return (LB&&LB.st&&LB.st.opts)||{multi:false,limit:0}}
+function timeLeft(){if(!LB||!LB.st||LB.st.phase!=='draw')return null;var o=lbOpts();if(!o.limit)return null;return o.limit*1000-(Date.now()+LB.off-LB.st.drawStart)}
+function ptsFor(len){if(!len||!LB||!LB.opt)return 0;if(isPerfect(len))return 1200;return Math.max(100,Math.round(1000-25*pctOver(len)))}
+function fPts(v){return Math.round(v).toLocaleString('de-DE')+' P'}
+function optsCard(){var o=lbOpts(),hasPts=lbPlayers().some(function(p){return p.total>0});
+ return '<div class="card"><div class="st-k">Spieloptionen</div>'+
+  '<label class="ck"><input type="checkbox" id="opMulti"'+(o.multi?' checked':'')+'><span><b>Mehrere Runden mit Gesamtwertung</b><br><span class="muted">Punkte pro Runde: 1000 minus 25 pro Prozent Umweg (mindestens 100), für genau den optimalen Weg 1200. Nach jeder Runde gibt es die Gesamtwertung mit Podest.</span></span></label>'+
+  '<label class="ck"><input type="checkbox" id="opLim"'+(o.limit?' checked':'')+'><span><b>Zeitlimit beim Zeichnen</b><br><span class="muted">Wer bei Ablauf am Ziel ist, gibt automatisch ab. Danach wird aufgedeckt.</span></span></label>'+
+  '<div class="seg" id="opLimSeg"'+(o.limit?'':' style="display:none"')+'>'+[30,45,60,90,120].map(function(v){return '<button data-v="'+v+'"'+(o.limit===v?' class="on"':'')+'>'+v+' s</button>'}).join('')+'</div>'+
+  (o.multi&&hasPts?'<button class="btn small" id="opReset" style="margin-top:10px">Punkte auf 0 setzen</button>':'')+'</div>'}
+function bindOpts(){var q=function(x){return $('#lobbyUI').querySelector(x)};
+ function send(m,l){lbSend({type:'opts',opts:{multi:m,limit:l}})}
+ if(q('#opMulti'))q('#opMulti').onchange=function(){send(this.checked,lbOpts().limit)};
+ if(q('#opLim'))q('#opLim').onchange=function(){send(lbOpts().multi,this.checked?60:0)};
+ $$('#opLimSeg button').forEach(function(b){b.onclick=function(){send(lbOpts().multi,+b.dataset.v)}});
+ if(q('#opReset'))q('#opReset').onclick=function(){lbSend({type:'resetScores'});toast('Punkte zurückgesetzt')}}
+function podium(items,showFrom,fresh,newPlace){var cols=[2,1,3],h='<div class="podium">';
+ cols.forEach(function(pl){var it=items[pl-1];if(!it){h+='<div class="pd p'+pl+' empty"></div>';return}var shown=pl>=showFrom,grow=fresh&&(newPlace===pl||newPlace===0);
+  h+='<div class="pd p'+pl+(shown?'':' hid')+(grow&&shown?' grow':'')+'" style="--d:'+(newPlace===0?(3-pl)*0.55:0)+'s"><div class="who">'+avSVG(it.p.av,pl===1?58:46,true)+'<b>'+esc(it.p.name)+'</b><span'+(pl===newPlace?' id="cu1"':'')+'>'+it.val+'</span></div><div class="blk">'+(shown?pl:'?')+'</div></div>'});
+ return h+'</div>'}
 /* ---------- Großer Bildschirm (Host) in Lobby/Zeichnen ---------- */
 function renderLobbyStage(){var sg=$('#stage');if(!LB||!LB.st)return;var st=LB.st,ps=lbPlayers();if(LB.picking){sg.classList.remove('in','wide');return}
  if(st.phase==='reveal')return;
  if(LB.role!=='host'){sg.classList.remove('in','wide');return}
  var h;
- if(st.phase==='lobby'){h='<div class="lobbyscreen"><div class="ls-qr">'+QR.svg(joinURL(st.code))+'</div><div class="ls-r"><div class="st-k">Zusammen ausprobieren</div><h3>Wer findet den kürzesten Weg?</h3><p class="muted" style="margin:0 0 6px">Scannen, Namen eingeben, mitmachen</p><div class="lb-code" style="font-size:34px">'+esc(st.code)+'</div>'+
+ if(st.phase==='lobby'){h='<div class="lobbyscreen"><div class="ls-qr">'+QR.svg(joinURL(st.code))+'</div><div class="ls-r"><div class="st-k">Zusammen ausprobieren</div><h3>Wer findet den kürzesten Weg?</h3><p class="muted" style="margin:0 0 6px">Scannen, Namen eingeben, mitmachen'+(lbOpts().multi?' · <b>Gesamtwertung</b>':'')+(lbOpts().limit?' · <b>'+lbOpts().limit+' s Zeit</b>':'')+'</p><div class="lb-code" style="font-size:34px">'+esc(st.code)+'</div>'+
   '<div class="avgrid">'+ps.map(function(p){return '<div class="avc">'+avSVG(p.av,46)+'<span>'+esc(p.name)+'</span></div>'}).join('')+'</div></div></div>'}
- else{var sub=ps.filter(function(p){return p.submitted}).length;h='<div class="st-k">Jetzt seid ihr dran</div><h3>Zeichnet den kürzesten Weg!</h3><div style="display:flex;align-items:baseline;gap:14px"><div class="timer" id="stTimer">0:00</div><div class="muted">'+sub+' von '+ps.length+' abgegeben</div></div>'+
+ else{var sub=ps.filter(function(p){return p.submitted}).length,lim=lbOpts().limit;h='<div class="st-k">Runde '+(st.round||1)+' · Jetzt seid ihr dran</div><h3>Zeichnet den kürzesten Weg!</h3><div style="display:flex;align-items:center;gap:16px">'+
+  (lim?'<div class="ring"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="45" class="rbg"/><circle cx="50" cy="50" r="45" id="stRing" class="rfg"/></svg><div class="timer" id="stTimer">0:00</div></div>':'<div class="timer" id="stTimer">0:00</div>')+
+  '<div class="muted">'+sub+' von '+ps.length+' abgegeben</div></div>'+
   '<div class="avgrid">'+ps.map(function(p){return '<div class="avc'+(p.submitted?' done':'')+'">'+avSVG(p.av,42)+'<span>'+esc(p.name)+'</span>'+(p.submitted?'<b class="tick">✓</b>':'')+'</div>'}).join('')+'</div>'}
  sg.innerHTML=h;sg.classList.add('in');sg.classList.toggle('wide',st.phase==='lobby');lobbyTick()}
 
 /* ---------- Zeichnen (Spieler) ---------- */
 var DR=null,drRL=null;
-function drawMode(){if(!LB||LB.role!=='player'||!LB.st||LB.st.phase!=='draw'||!G||!DR)return false;var me=lbMe();return !(me&&me.submitted)}
+function drawMode(){if(!LB||LB.role!=='player'||!LB.st||LB.st.phase!=='draw'||!G||!DR)return false;var tl=timeLeft();if(tl!==null&&tl<=0)return false;var me=lbMe();return !(me&&me.submitted)}
 function drReset(){DR=G?{vs:[G.s],es:[]}:null;drBuild();renderLobby()}
 function drLen(){var L=0;if(DR)DR.es.forEach(function(e){L+=G.eLen[e]});return L}
 function drBuild(){freeRL(drRL);drRL=null;if(DR&&DR.es.length)drRL=routeLine(DR.vs,DR.es,function(){return 0});dirty=true}
@@ -1610,7 +1666,7 @@ function buildBeats(){var sub=subPlayers(),b=[],n=sub.length;
  if(n>=2){b.push({k:'fast',t:'Schnellste Abgabe'});b.push({k:'long',t:'Der längste Weg'})}
  if(n>3)b.push({k:'rank',to:4,t:'Plätze '+n+' bis 4'});
  for(var r=Math.min(3,n);r>=1;r--)b.push({k:'rank',to:r,t:'Platz '+r});
- b.push({k:'dij',t:'Dijkstra rechnet'});b.push({k:'astar',t:'A* rechnet'});b.push({k:'final',t:'Mensch gegen Maschine'});return b}
+ b.push({k:'dij',t:'Dijkstra rechnet'});b.push({k:'astar',t:'A* rechnet'});b.push({k:'final',t:'Mensch gegen Maschine'});if(lbOpts().multi)b.push({k:'total',t:'Gesamtwertung'});return b}
 function rvClear(){RV.timers.forEach(clearTimeout);RV.timers=[];RV.routes.forEach(function(r){freeRL(r.rl)});RV.routes=[];RV.anims={};RV.hl=null;RV.cnt=null;
  if(LB){run.on=false;run.sps=0;S=null;clearSearchVis()}var sg=$('#stage');sg.classList.remove('in','wide');renderAvatarsOff()}
 function simplifyDP(P,tol){if(P.length<3)return P;var keep=new Uint8Array(P.length),st=[[0,P.length-1]];keep[0]=keep[P.length-1]=1;
@@ -1641,7 +1697,7 @@ function rvAnchors(){var R=RV.routes,C=40,grid=new Map(),i,k;
    var da=400;chosen.forEach(function(c){var d=Math.hypot(c[0]-q[0],c[1]-q[1]);if(d<da)da=d});
    var sc=Math.min(dmin,150)+Math.min(da,320)*1.6-Math.abs(fr-0.5)*60;if(sc>bs){bs=sc;best=q}}
   r.anchor=best||r.loc[Math.floor(r.loc.length/2)];chosen.push(r.anchor)})}
-function rvState(idx){var s={routes:0,rankTo:null,fast:false,long:false,dij:false,astar:false,final:false};
+function rvState(idx){var s={routes:0,rankTo:null,fast:false,long:false,dij:false,astar:false,final:false,total:false};
  for(var i=0;i<=idx&&i<RV.beats.length;i++){var b=RV.beats[i];if(b.k==='route')s.routes=b.i+1;else if(b.k==='routes')s.routes=RV.routes.length||subPlayers().length;else if(b.k==='rank')s.rankTo=b.to;else s[b.k]=true}return s}
 function rvGo(idx){if(!LB||!G)return;var first=LB.beat<0;RV.beats=buildBeats();idx=clamp(idx,0,RV.beats.length-1);var prev=LB.beat;LB.beat=idx;
  rvRoutes();RV.timers.forEach(clearTimeout);RV.timers=[];var b=RV.beats[idx],s=rvState(idx),now=performance.now();RV.s=s;
@@ -1656,6 +1712,8 @@ function rvGo(idx){if(!LB||!G)return;var first=LB.beat<0;RV.beats=buildBeats();i
  if(b.k==='dij'||b.k==='astar'){RV.mode='faded';run.on=false;alg=b.k==='dij'?'dijkstra':'astar';startSearch(false);var tot=b.k==='dij'?LB.expD:LB.expA;run.sps=Math.max(4,tot/(b.k==='dij'?6:3.5));
   rvCard(b,s,idx===prev+1);if(first||idx!==prev+1){while(!S.done){var ev=step(S,false);applyStep(ev,false);if(!ev)break}}}
  else{run.on=false;S=null;clearSearchVis();rvCard(b,s,idx===prev+1)}
+ if((b.k==='final'||b.k==='total')&&LB.role==='host'&&lbOpts().multi&&LB.st.scored!==LB.st.round&&LB.scoreSent!==LB.st.round){LB.scoreSent=LB.st.round;var pts={};lbPlayers().forEach(function(p){pts[p.id]=p.submitted?ptsFor(p.len):0});lbSend({type:'score',round:LB.st.round,pts:pts})}
+ if(b.k==='total'){RV.mode='final';if(LB.optPath){path={vs:LB.optPath.vs,es:LB.optPath.es,len:LB.optPath.len,cost:LB.optPath.cost,time:LB.optPath.time};buildPathBuf();pathAnim=null}}
  if(b.k==='final'){RV.mode='final';if(LB.optPath){path={vs:LB.optPath.vs,es:LB.optPath.es,len:LB.optPath.len,cost:LB.optPath.cost,time:LB.optPath.time};buildPathBuf();pathAnim=idx===prev+1?{t0:now+200,dur:1600}:null}}
  if(first){var x0=Math.min(G.x[G.s],G.x[G.t]),x1=Math.max(G.x[G.s],G.x[G.t]),y0=Math.min(G.y[G.s],G.y[G.t]),y1=Math.max(G.y[G.s],G.y[G.t]);
   RV.routes.forEach(function(r){r.loc.forEach(function(q){x0=Math.min(x0,q[0]);x1=Math.max(x1,q[0]);y0=Math.min(y0,q[1]);y1=Math.max(y1,q[1])})});var f=fitLocal(x0,y0,x1,y1,-0.25);flyTo(f,900)}
@@ -1668,7 +1726,7 @@ function rkRow(p,place,cls){var me=LB&&p.id===LB.st.you;return '<div class="rk '
 function rvShowCard(fresh){var html=fresh?RV.cardA:RV.cardB;if(html==null)return;var tgt=LB&&LB.role==='player'?$('#stageSlot'):$('#stage');if(!tgt)return;tgt.innerHTML=html;
  if(tgt.id==='stage'){tgt.classList.remove('wide');tgt.classList.add('in')}}
 function rvCard(b,s,fresh){var sg=null,h='',rk=ranked(),n=rk.length,sub=subPlayers(),i;
- var head='<div class="st-k">Aufdeckung · '+(LB.beat+1)+' / '+RV.beats.length+'</div>';
+ var head='<div class="st-k">Runde '+(LB.st.round||1)+' · Aufdeckung '+(LB.beat+1)+' / '+RV.beats.length+'</div>';
  if(b.k==='routes'){h=head+'<h3>Eure Wege</h3><p class="muted" style="margin:0 0 4px">'+sub.length+(sub.length===1?' Weg wurde':' Wege wurden')+' abgegeben. Wer hat den kürzesten gefunden?</p><div class="avgrid">'+
    sub.map(function(p,i){return '<div class="avc" style="animation-delay:'+(fresh?0.2+i*0.05:0)+'s">'+avSVG(p.av,44)+'<span>'+esc(p.name)+'</span></div>'}).join('')+'</div>'}
  else if(b.k==='route'){var p=sub[b.i];h=head+'<div style="display:flex;align-items:center;gap:14px;margin-top:6px">'+avSVG(p.av,58)+'<div><h3 style="margin:0">'+esc(p.name)+'</h3><div class="muted">Weg '+(b.i+1)+' von '+sub.length+' · abgegeben nach '+fmtClock(p.at||0)+'</div></div></div>'}
@@ -1679,10 +1737,10 @@ function rvCard(b,s,fresh){var sg=null,h='',rk=ranked(),n=rk.length,sub=subPlaye
   RV.timers.push(setTimeout(function(){countUp($('#cu1'),lo.len,fDist,1100)},250))}
  else if(b.k==='rank'){var to=s.rankTo,rows='';
   h=head+'<h3>'+(to===1?'Der kürzeste Weg unter euch':to<=3?'Platz '+to:'Die Rangliste')+'</h3>';
-  if(to<=3){var pp=rk[to-1];h+='<div style="display:flex;align-items:center;gap:14px;margin-bottom:8px">'+avSVG(pp.av,to===1?64:52)+'<div><b style="font-size:19px">'+esc(pp.name)+'</b><div class="big" id="cu1">0 m</div></div></div>'}
-  for(i=n-1;i>=to-1;i--)rows+=rkRow(rk[i],i+1,(i===0?'first ':'')+'__IN__');h+='<div id="rkList">'+rows+'</div>';
-  if(to<=3)RV.timers.push(setTimeout(function(){countUp($('#cu1'),rk[to-1].len,fDist,to===1?1500:1000)},200));
-  if(fresh){var els=null;RV.timers.push(setTimeout(function(){els=$$('#rkList .rk');var newOnes=els.filter(function(e,j){return j>=els.length-(to<=3?1:Math.max(1,n-3))});
+  if(to<=3){h+=podium(rk.slice(0,3).map(function(p,j){return {p:p,val:j+1===to?'0 m':fDist(p.len)}}),to,fresh,to);for(i=n-1;i>=3;i--)rows+=rkRow(rk[i],i+1,'in');h+='<div id="rkList">'+rows+'</div>'}
+  else{for(i=n-1;i>=to-1;i--)rows+=rkRow(rk[i],i+1,(i===0?'first ':'')+'__IN__');h+='<div id="rkList">'+rows+'</div>'}
+  if(to<=3){RV.hl=rvIndexOf(rk[to-1].id);if(fresh)RV.timers.push(setTimeout(function(){countUp($('#cu1'),rk[to-1].len,fDist,to===1?1500:1000)},800))}
+  if(fresh&&to>3){var els=null;RV.timers.push(setTimeout(function(){els=$$('#rkList .rk');var newOnes=els.filter(function(e,j){return j>=els.length-(to<=3?1:Math.max(1,n-3))});
    var dt=to<=3?(to===1?1500:1000):clamp(3500/Math.max(1,newOnes.length),220,650);$$('#rkList .rk').forEach(function(e){if(newOnes.indexOf(e)<0)e.classList.add('in')});
    newOnes.forEach(function(e,j){RV.timers.push(setTimeout(function(){e.classList.add('in');var id=e.dataset.pid,ix=rvIndexOf(id);RV.hl=ix;dirty=true},to<=3?dt:j*dt))})},60))}
   if(to===1&&n>=2)h+='<div class="st-grid"><div><b>'+fDist(rk.reduce(function(a,p){return a+p.len},0)/n)+'</b><span>Durchschnitt</span></div><div><b>'+fDist(rk[n-1].len-rk[0].len)+'</b><span>Abstand 1. zu Letztem</span></div><div><b>'+n+'</b><span>Abgaben</span></div></div>'}
@@ -1698,8 +1756,11 @@ function rvCard(b,s,fresh){var sg=null,h='',rk=ranked(),n=rk.length,sub=subPlaye
   h=head+'<h3>Mensch gegen Maschine</h3><div style="display:flex;align-items:baseline;gap:10px"><span class="big" id="cu1">0 m</span><span class="muted">kürzester möglicher Weg (Dijkstra = A*)</span></div><p class="headline">'+hl+'</p>';
   var mx=Math.max(1,rk.length?pctOver(rk[n-1].len):1);
   rk.forEach(function(p,j){var pc=pctOver(p.len),perf=isPerfect(p.len),me=LB&&p.id===LB.st.you;
-   h+='<div class="rk in'+(me?' me':'')+'" style="grid-template-columns:26px 24px 1fr auto"><span class="n">'+(j+1)+'.</span>'+avSVG(p.av,24)+'<div><span class="nm">'+esc(p.name)+(me?' <small>(du)</small>':'')+'</span><div class="dbar"><i data-w="'+(perf?2:Math.max(2,pc/mx*100))+'" style="background:'+PCOL[p.color%12]+'"></i></div></div><span class="v">'+(perf?'<span class="badge2 b-perf">optimal</span>':'+'+nf(pc,1)+' %')+'</span></div>'});
+   h+='<div class="rk in'+(me?' me':'')+'" style="grid-template-columns:26px 24px 1fr auto"><span class="n">'+(j+1)+'.</span>'+avSVG(p.av,24)+'<div><span class="nm">'+esc(p.name)+(me?' <small>(du)</small>':'')+'</span><div class="dbar"><i data-w="'+(perf?2:Math.max(2,pc/mx*100))+'" style="background:'+PCOL[p.color%12]+'"></i></div></div><span class="v">'+(perf?'<span class="badge2 b-perf">optimal</span>':'+'+nf(pc,1)+' %')+(lbOpts().multi?'<small class="pts">+'+fPts(ptsFor(p.len))+'</small>':'')+'</span></div>'});
   RV.timers.push(setTimeout(function(){countUp($('#cu1'),opt,fDist,1200);$$('#stage .dbar i').forEach(function(e,j){RV.timers.push(setTimeout(function(){e.style.width=e.dataset.w+'%'},120*j))})},200))}
+ if(b.k==='total'){var all=lbPlayers().map(function(p){var add=LB.st.scored===LB.st.round?0:(p.submitted?ptsFor(p.len):0);var last=LB.st.scored===LB.st.round?(p.hist[p.hist.length-1]||0):add;return {p:p,tot:(p.total||0)+add,last:last}}).sort(function(a,c){return c.tot-a.tot});
+  h=head+'<h3>Gesamtwertung nach Runde '+(LB.st.round||1)+'</h3>'+podium(all.slice(0,3).map(function(x){return {p:x.p,val:fPts(x.tot)}}),1,fresh,0);
+  for(i=3;i<all.length;i++){var x=all[i],me=LB&&x.p.id===LB.st.you;h+='<div class="rk in'+(me?' me':'')+'"><span class="n">'+(i+1)+'.</span>'+avSVG(x.p.av,24)+'<span class="nm">'+esc(x.p.name)+(me?' <small>(du)</small>':'')+'</span><span class="v">'+fPts(x.tot)+'<small>+'+fPts(x.last)+'</small></span></div>'}}
  RV.cardA=h.replace(/__IN__/g,fresh?'':'in');RV.cardB=h.replace(/__IN__/g,'in').replace(/>0:00</g,'>'+(b.k==='fast'?fmtClock((sub.slice().sort(function(a,c){return a.at-c.at})[0]||{}).at||0):'0:00')+'<');
  RV.cardB=RV.cardB.replace(/id="cu1">0 m</,'id="cu1">'+fDist(b.k==='final'?LB.opt:b.k==='long'?(rk[n-1]||{}).len||0:b.k==='rank'&&s.rankTo<=3?(rk[s.rankTo-1]||{}).len||0:0)+'<');
  RV.cardB=RV.cardB.replace(/data-w="([\d.]+)" style="/g,'data-w="$1" style="width:$1%;');
@@ -1712,18 +1773,18 @@ function rvPanelHost(){var h='',b=RV.beats,i=LB.beat;if(!b.length)return '<p cla
  var nx=b[i+1];
  h+='<div class="card"><div class="st-k">Aufdeckung '+(i+1)+' von '+b.length+'</div><h3 style="margin:4px 0 10px">'+esc(b[i].t)+'</h3>'+
   (nx?'<button class="btn primary" id="rvNext" style="width:100%">Weiter: '+esc(nx.t)+'</button>':'<button class="btn primary" id="rvAgain" style="width:100%">Neue Runde, gleiche Strecke</button><button class="btn" id="rvPick" style="width:100%;margin-top:8px">Neue Strecke wählen</button>')+
-  '<div class="row" style="margin-top:8px"><button class="btn small" id="rvPrev"'+(i>0?'':' disabled')+'>← Zurück</button></div></div>';
+  '<div class="row" style="margin-top:8px"><button class="btn small" id="rvPrev"'+(i>0?'':' disabled')+'>← Zurück</button></div></div>'+(nx?'':optsCard());
  var sub=subPlayers(),shown=RV.s?RV.s.routes:0;
  if(sub.length){h+='<h2>Wege auf dem Bildschirm</h2><div class="card" style="padding:6px 10px">';
   sub.forEach(function(p,k){var rev=k<shown,vis=rev&&!RV.hidden[p.id];
    h+='<label class="vrow'+(rev?'':' dim')+'"><input type="checkbox" data-vis="'+p.id+'"'+(vis?' checked':'')+(rev?'':' disabled')+'>'+avSVG(p.av,24)+'<span>'+esc(p.name)+'</span>'+(rev&&RV.s&&RV.s.rankTo!==null&&ranked().findIndex(function(x){return x.id===p.id})>=RV.s.rankTo-1?'<b>'+fDist(p.len)+'</b>':'<span class="muted">'+(rev?'':'noch verdeckt')+'</span>')+'</label>'});
   h+='<div class="row" style="margin:6px 0"><button class="btn small" id="visAll">Alle zeigen</button><button class="btn small" id="visNone">Alle ausblenden</button></div></div>'}
  return h}
-function rvPanelPlayer(me){var h='<div class="card" id="stageSlot" style="background:var(--card)"></div>';
+function rvPanelPlayer(me){var h='<div class="card" id="stageSlot" style="background:var(--card)"></div>';if(lbOpts().multi&&me)h+='<div class="mine"><div class="st-k">Deine Gesamtpunkte</div><div class="big">'+fPts((me.total||0)+(LB.st.scored===LB.st.round||!RV.s||!RV.s.final?0:(me.submitted?ptsFor(me.len):0)))+'</div></div>';
  if(me&&me.submitted&&me.len&&RV.s){var rk=ranked(),pl=rk.findIndex(function(p){return p.id===me.id})+1;
   h+='<div class="mine">'+'<div class="st-k">Dein Ergebnis</div>';
   if(RV.s.rankTo!==null&&pl>=RV.s.rankTo)h+='<div class="big">Platz '+pl+'</div><div>'+fDist(me.len)+' · '+rk.length+' Abgaben</div>';else h+='<div>'+fDist(me.len)+'</div><div class="muted">Dein Platz wird gleich aufgedeckt …</div>';
-  if(RV.s.final)h+='<div style="margin-top:6px">'+(isPerfect(me.len)?'<span class="badge2 b-perf">Genau der Weg des Algorithmus!</span>':'+'+nf(pctOver(me.len),1)+' % zum kürzesten Weg')+'</div>';
+  if(RV.s.final)h+='<div style="margin-top:6px">'+(isPerfect(me.len)?'<span class="badge2 b-perf">Genau der Weg des Algorithmus!</span>':'+'+nf(pctOver(me.len),1)+' % zum kürzesten Weg')+(lbOpts().multi?' · <b>+'+fPts(ptsFor(me.len))+'</b>':'')+'</div>';
   h+='</div>'}
  return h}
 function rvBindPanel(){var q=function(s){return $('#lobbyUI').querySelector(s)};
