@@ -188,6 +188,20 @@ export class Lobby extends DurableObject {
         this.broadcast();
         return;
       }
+      if (m.type === 'route') {
+        const route = validRoute(m.route);
+        if (!route) return;
+        st.route = route;
+        st.phase = 'lobby';
+        st.step = 0;
+        for (const id in st.players) { st.players[id].submitted = false; st.players[id].len = null; st.players[id].at = null; }
+        this.routes = {};
+        const keys = await this.ctx.storage.list({ prefix: 'r:' });
+        await this.ctx.storage.delete(Array.from(keys.keys()));
+        await this.save();
+        this.broadcast();
+        return;
+      }
       if (m.type === 'kick' && st.players[m.id]) {
         delete st.players[m.id];
         delete this.routes[m.id];

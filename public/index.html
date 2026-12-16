@@ -975,7 +975,7 @@ function render(){
     if(pk>=1){ptUniforms(zs,mtn?1:0,1);drawJoins(path.rl,8)}}}
   if(selRL)drawRoute(selRL,6,zs,false,0.95);
   var mk=[];function m(v,st){mk.push(G.x[v],G.y[v],G.nZ[v],st)}
-  if(S&&S.last&&!S.done)m(S.last.u,3);if(path&&path.poly&&pk<1){var tp=path.poly[Math.min(path.poly.length-1,Math.floor(pk*(path.poly.length-1)))];mk.push(tp[0],tp[1],0,5)}if(selNode>=0)m(selNode,6);m(G.s,4);m(G.t,5);
+  if(S&&S.last&&!S.done)m(S.last.u,3);if(path&&path.poly&&pk<1){var tp=path.poly[Math.min(path.poly.length-1,Math.floor(pk*(path.poly.length-1)))];mk.push(tp[0],tp[1],0,5)}if(selNode>=0)m(selNode,6);if(!(LB&&LB.picking)){m(G.s,4);m(G.t,5)}
   alts.forEach(function(al){if(altOn&&altF>0.5&&al.why&&al.why.v>=0&&al.why.kind!=='other')m(al.why.v,10)});
   gl.bindBuffer(gl.ARRAY_BUFFER,mkBufS);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(mk),gl.DYNAMIC_DRAW);ptUniforms(zs,mtn?1:0,1);resetAttrs();
   arr(PT.a.a_pos,mkBufS,2,16,0);arr(PT.a.a_z,mkBufS,1,16,8);arr(PT.a.a_state,mkBufS,1,16,12);gl.drawArrays(gl.POINTS,0,mk.length/4)}
@@ -983,7 +983,7 @@ function render(){
 
 /* ================= HTML overlay ================= */
 function placeEl(el,x,y,z){var p=project(x,y,z||0);if(!p||p[0]<-50||p[1]<-50||p[0]>view.w+50||p[1]>view.h+50){el.style.display='none';return null}el.style.display='';el.style.transform='translate('+p[0].toFixed(1)+'px,'+p[1].toFixed(1)+'px)';return p}
-function pinPos(i){var zs=viewMode==='mtn'?zScale():0;if(G){var v=i===0?G.s:G.t;return [G.x[v],G.y[v],G.nZ[v]*zs]}if(pts[i]){var l=toLocal(pts[i].lat,pts[i].lon);return [l[0],l[1],0]}return null}
+function pinPos(i){if(LB&&LB.picking){var pq=LB.pick&&LB.pick[i];if(!pq)return null;var lq=toLocal(pq.lat,pq.lon);return [lq[0],lq[1],0]}var zs=viewMode==='mtn'?zScale():0;if(G){var v=i===0?G.s:G.t;return [G.x[v],G.y[v],G.nZ[v]*zs]}if(pts[i]){var l=toLocal(pts[i].lat,pts[i].lon);return [l[0],l[1],0]}return null}
 var labelEls=[];
 function renderLabels(){var box=$('#labels'),want=[],now=performance.now();
  ghosts=ghosts.filter(function(g){if(now-g.t0>g.dur){freeRL(g.rl);return false}return true});
@@ -1094,7 +1094,7 @@ cv.addEventListener('contextmenu',function(e){e.preventDefault()});
 cv.addEventListener('wheel',function(e){e.preventDefault();var q=rel(e),d=e.deltaY*(e.deltaMode===1?33:e.deltaMode===2?400:1);zoomAround(q[0],q[1],-d*0.0022)},{passive:false});
 document.addEventListener('gesturestart',function(e){e.preventDefault()});
 
-function onTap(x,y){if(LB){if(drawMode())drawAt(x,y);return}var g=ground(x,y);if(!g)return;
+function onTap(x,y){if(LB){if(LB.picking&&LB.role==='host')pickTap(x,y);else if(drawMode())drawAt(x,y);return}var g=ground(x,y);if(!g)return;
  if(tool==='jam'&&G){paintJam(x,y,false);jamDone();return}
  if(tool==='info'&&G){pickNode(x,y);return}
  var ll=localLL(g[0],g[1]);
@@ -1311,7 +1311,8 @@ function lobbyInfo(code){return fetch('/api/lobby/'+code).then(function(r){if(!r
 function lobbyLoadRoute(route){if(!route)return;pts=[{lat:route.s.lat,lon:route.s.lon},{lat:route.t.lat,lon:route.t.lon}];mode=route.mode||'car';
  $$('#modeSeg button').forEach(function(x){x.classList.toggle('on',x.dataset.v===mode)});
  if(G&&G.mode===mode){var a=toLocal(pts[0].lat,pts[0].lon),b=toLocal(pts[1].lat,pts[1].lon),bb=G.bbox;
-  if(pts[0].lat>bb.s&&pts[0].lat<bb.n&&pts[1].lat>bb.s&&pts[1].lat<bb.n&&pts[0].lon>bb.w&&pts[0].lon<bb.e&&pts[1].lon>bb.w&&pts[1].lon<bb.e){G.s=nearestVertex(a[0],a[1]);G.t=nearestVertex(b[0],b[1]);lobbyOnGraph();return}}
+  if(pts[0].lat>bb.s&&pts[0].lat<bb.n&&pts[1].lat>bb.s&&pts[1].lat<bb.n&&pts[0].lon>bb.w&&pts[0].lon<bb.e&&pts[1].lon>bb.w&&pts[1].lon<bb.e){G.s=nearestVertex(a[0],a[1]);G.t=nearestVertex(b[0],b[1]);G.D=hav(G.lat[G.s],G.lon[G.s],G.lat[G.t],G.lon[G.t]);
+   flyTo(fitLocal(Math.min(G.x[G.s],G.x[G.t]),Math.min(G.y[G.s],G.y[G.t]),Math.max(G.x[G.s],G.x[G.t]),Math.max(G.y[G.s],G.y[G.t]),-0.35),900);lobbyOnGraph();return}}
  if(G){freeGraph();G=null}loadGraph()}
 function hostStart(){if(!G||pts.length<2){toast('Wähle zuerst Start und Ziel und lade das Straßennetz.');return}
  var btn=$('#coopBtn');btn.disabled=true;
@@ -1343,7 +1344,9 @@ function lbPlayers(){return LB&&LB.st?LB.st.players.slice().sort(function(a,b){r
 function lbMe(){if(!LB||!LB.st)return null;var me=null;LB.st.players.forEach(function(p){if(p.id===LB.st.you)me=p});return me}
 function onLobbyState(m){var prev=LB.st;LB.st=m;LB.off=m.now-Date.now();
  if(LB.role==='player'&&m.you){LB.id=m.you;lsSet('lbPlayer:'+LB.code,m.you)}
- if(!G&&!busy&&(!prev||!pts.length))lobbyLoadRoute(m.route);
+ var rkey=JSON.stringify(m.route);if(LB.routeKey!==rkey){var firstR=!LB.routeKey;LB.routeKey=rkey;
+  if(!firstR){rvClear();DR=null;freeRL(drRL);drRL=null;LB.beat=-1;LB.phase=null}
+  if(!firstR||!G){if(busy)LB.pendingRoute=m.route;else{if(!firstR&&G&&G.mode!==(m.route.mode||'car')){freeGraph();G=null}lobbyLoadRoute(m.route)}}}
  var phaseChanged=LB.phase!==m.phase;LB.phase=m.phase;
  if(phaseChanged){rvClear();LB.beat=-1;
   if(m.phase==='draw'){if(LB.role==='player'){var me=lbMe();if(!me||!me.submitted)drReset()}}
@@ -1352,7 +1355,7 @@ function onLobbyState(m){var prev=LB.st;LB.st=m;LB.off=m.now-Date.now();
  if(LB.role==='host'&&m.phase==='draw'){var ps=m.players,subm=ps.filter(function(p){return p.submitted}).length,open=ps.filter(function(p){return !p.submitted&&p.online}).length;
   if(subm>0&&open===0&&!LB.autoT){LB.autoT=setTimeout(function(){LB.autoT=null;var st=LB&&LB.st;if(st&&st.phase==='draw'&&st.players.filter(function(p){return !p.submitted&&p.online}).length===0)lbSend({type:'phase',phase:'reveal',step:0})},1600)}}
  renderLobby();dirty=true}
-function lobbyOnGraph(){if(!LB||!G)return;G.crit='dist';G.eJam.fill(1);G.eJamV.fill(1);G.jamDirty=true;
+function lobbyOnGraph(){if(!LB||!G)return;if(LB.pendingRoute){var pr=LB.pendingRoute;LB.pendingRoute=null;lobbyLoadRoute(pr);return}G.crit='dist';G.eJam.fill(1);G.eJamV.fill(1);G.jamDirty=true;
  var a=runHidden('astar',1),p=pathOf(a);LB.opt=p?p.len:0;LB.optPath=p;LB.expA=a.exp;LB.expD=runHidden('dijkstra',1).exp;
  if(LB.st){if(LB.st.phase==='draw'&&LB.role==='player'){var me=lbMe();if(!DR&&(!me||!me.submitted))drReset()}
   if(LB.st.phase==='reveal'){LB.beat=-1;rvGo(LB.st.step)}}
@@ -1368,14 +1371,20 @@ function renderLobby(){if(!LB)return;var el=$('#lobbyUI'),st=LB.st,h='',ps=lbPla
  var gl_=!G?'<p class="muted">Lade das Straßennetz …</p>':'';
  if(LB.role==='host'){
   h+='<div class="lb-head"><div><div class="st-k">Lobby</div><span class="lb-code">'+esc(st.code)+'</span></div><button class="btn small" id="lbEnd">Beenden</button></div>'+conn+gl_;
-  if(st.phase==='lobby'){
+  if(LB.picking){var pk=LB.pick||[];
+   h+='<div class="card"><div class="st-k">Neue Strecke</div><h3 style="margin:4px 0 6px">'+(pk.length===0?'Tippe auf die Karte: Start':pk.length===1?'Jetzt das Ziel antippen':'Strecke steht')+'</h3>'+
+    '<p class="muted" style="margin:0 0 10px">Alle bleiben in der Lobby und bekommen die neue Strecke automatisch.</p>'+
+    '<div class="seg" id="pkMode" style="margin-bottom:10px"><button data-v="car"'+(LB.pickMode==='car'?' class="on"':'')+'>🚗 Auto</button><button data-v="foot"'+(LB.pickMode==='foot'?' class="on"':'')+'>🚶 Zu Fuß</button></div>'+
+    '<div class="chips" style="margin:0 0 10px"><span>Beispiele:</span>'+Object.keys(PRE).map(function(k){return '<button data-pk="'+k+'">'+({ber:'Berlin',muc:'München',stu:'Stuttgart',hd:'Heidelberg'}[k]||k)+'</button>'}).join('')+'</div>'+
+    '<button class="btn primary" id="pkOk" style="width:100%"'+(pk.length===2?'':' disabled')+'>Strecke übernehmen</button><button class="btn" id="pkCancel" style="width:100%;margin-top:8px">Abbrechen</button></div>';
+  }else if(st.phase==='lobby'){
    h+='<div class="lb-qr" id="lbQr" title="Groß anzeigen">'+QR.svg(joinURL(st.code))+'</div><p class="muted" style="text-align:center;margin:6px 0 0">Scannen oder <b>'+esc(joinURL(st.code).replace(/^https?:\/\//,''))+'</b></p>';
    h+='<h2>Mitspieler ('+ps.length+')</h2><div class="pchips">'+(ps.length?ps.map(function(p){return chip(p,{kick:1})}).join(''):'<span class="muted">Noch niemand da.</span>')+'</div>';
-   h+='<div class="card"><p style="margin:0 0 10px">Alle zeichnen auf ihrem Handy den kürzesten Weg von <b>Start</b> nach <b>Ziel</b>, den sie finden. Danach deckst du Schritt für Schritt auf.</p><button class="btn primary" id="lbGo" style="width:100%"'+(ps.length?'':' disabled')+'>Zeichnen starten</button></div>';
+   h+='<div class="card"><p style="margin:0 0 10px">Alle zeichnen auf ihrem Handy den kürzesten Weg von <b>Start</b> nach <b>Ziel</b>, den sie finden. Danach deckst du Schritt für Schritt auf.</p><button class="btn primary" id="lbGo" style="width:100%"'+(ps.length&&G&&!busy?'':' disabled')+'>Zeichnen starten</button><button class="btn" id="rvPick" style="width:100%;margin-top:8px">Andere Strecke wählen</button></div>';
   }else if(st.phase==='draw'){var sub=ps.filter(function(p){return p.submitted}).length;
    h+='<div class="card"><div class="st-k">Zeichnen läuft</div><div class="timer" id="lbTimer">0:00</div><div class="progress"><i style="width:'+(ps.length?sub/ps.length*100:0)+'%"></i></div><p class="muted" style="margin:0">'+sub+' von '+ps.length+' abgegeben'+(sub&&sub===ps.filter(function(p){return p.online||p.submitted}).length?' · gleich geht es los':'')+'</p></div>';
    h+='<div class="pchips">'+ps.map(function(p){return chip(p,{status:1})}).join('')+'</div>';
-   h+='<div class="card"><button class="btn primary" id="lbReveal" style="width:100%"'+(sub?'':' disabled')+'>Aufdecken</button><p class="muted" style="margin:8px 0 0">Startet automatisch, sobald alle abgegeben haben.</p></div>';
+   var openN=ps.length-sub;h+='<div class="card"><button class="btn primary" id="lbReveal" style="width:100%">'+(openN>0?'Jetzt aufdecken ('+openN+' zeichnen noch)':'Aufdecken')+'</button><p class="muted" style="margin:8px 0 0">Startet automatisch, sobald alle abgegeben haben. Du kannst aber jederzeit vorher aufdecken – wer noch nicht abgegeben hat, ist dann nicht in der Wertung.</p></div>';
    h+='<div class="lb-qr" id="lbQr" style="max-width:130px" title="Groß anzeigen">'+QR.svg(joinURL(st.code))+'</div>';
   }else{h+=rvPanelHost()}
  }else{var me=lbMe();
@@ -1394,6 +1403,11 @@ function renderLobby(){if(!LB)return;var el=$('#lobbyUI'),st=LB.st,h='',ps=lbPla
  if(q('#lbEnd'))q('#lbEnd').onclick=function(){leaveLobby()};
  if(q('#lbQr'))q('#lbQr').onclick=function(){showQR(joinURL(st.code),'Lobby '+st.code,'Scannen, Namen eingeben, Avatar bauen')};
  if(q('#lbGo'))q('#lbGo').onclick=function(){lbSend({type:'phase',phase:'draw',step:0})};
+ if(q('#pkOk'))q('#pkOk').onclick=pickCommit;
+ if(q('#pkCancel'))q('#pkCancel').onclick=function(){LB.picking=false;LB.pick=null;renderLobby();dirty=true};
+ $$('#lobbyUI [data-pk]').forEach(function(b){b.onclick=function(){var p=PRE[b.dataset.pk];LB.pick=[{lat:p[0][0],lon:p[0][1]},{lat:p[1][0],lon:p[1][1]}];
+  var a=toLocal(p[0][0],p[0][1]),c=toLocal(p[1][0],p[1][1]);flyTo(fitLocal(Math.min(a[0],c[0]),Math.min(a[1],c[1]),Math.max(a[0],c[0]),Math.max(a[1],c[1]),-0.3),900);renderLobby();dirty=true}});
+ $$('#pkMode button').forEach(function(b){b.onclick=function(){LB.pickMode=b.dataset.v;renderLobby()}});
  if(q('#lbReveal'))q('#lbReveal').onclick=function(){lbSend({type:'phase',phase:'reveal',step:0})};
  if(q('#lbEdit'))q('#lbEdit').onclick=function(){joinAv=(lbMe()||{}).av||joinAv;showJoin(st.code,true)};
  $$('#lobbyUI [data-kick]').forEach(function(x){x.onclick=function(){lbSend({type:'kick',id:x.dataset.kick})}});
@@ -1403,8 +1417,13 @@ function renderLobby(){if(!LB)return;var el=$('#lobbyUI'),st=LB.st,h='',ps=lbPla
  if(q('#drEdit'))q('#drEdit').onclick=function(){lbSend({type:'unsubmit'});drReset()};
  rvBindPanel();if(LB.role==='player'&&LB.st.phase==='reveal')rvShowCard(false);lobbyTick();renderLobbyStage()}
 
+function pickStart(){if(!LB)return;LB.picking=true;LB.pick=[];LB.pickMode=G?G.mode:mode;rvClear();$('#stage').classList.remove('in','wide');renderLobby();dirty=true;toast('Tippe auf die Karte: erst Start, dann Ziel')}
+function pickTap(x,y){var g=ground(x,y);if(!g)return;var ll=localLL(g[0],g[1]);if(LB.pick.length>=2)LB.pick=[];LB.pick.push(ll);renderLobby();dirty=true}
+function pickCommit(){var p=LB.pick;if(!p||p.length<2)return;var d=hav(p[0].lat,p[0].lon,p[1].lat,p[1].lon);
+ if(d>6000){toast('Start und Ziel liegen zu weit auseinander (max. ca. 6 km).');return}if(d<60){toast('Start und Ziel liegen zu nah beieinander.');return}
+ lbSend({type:'route',route:{s:p[0],t:p[1],mode:LB.pickMode||'car'}});LB.picking=false;LB.pick=null;toast('Neue Strecke – sie wird bei allen geladen');renderLobby()}
 /* ---------- Großer Bildschirm (Host) in Lobby/Zeichnen ---------- */
-function renderLobbyStage(){var sg=$('#stage');if(!LB||!LB.st)return;var st=LB.st,ps=lbPlayers();
+function renderLobbyStage(){var sg=$('#stage');if(!LB||!LB.st)return;var st=LB.st,ps=lbPlayers();if(LB.picking){sg.classList.remove('in','wide');return}
  if(st.phase==='reveal')return;
  if(LB.role!=='host'){sg.classList.remove('in','wide');return}
  var h;
@@ -1542,7 +1561,7 @@ function rvNext(d){if(!LB||!LB.st)return;var n=clamp(LB.beat+d,0,RV.beats.length
 function rvPanelHost(){var h='',b=RV.beats,i=LB.beat;if(!b.length)return '<p class="muted">Lade …</p>';
  var nx=b[i+1];
  h+='<div class="card"><div class="st-k">Aufdeckung '+(i+1)+' von '+b.length+'</div><h3 style="margin:4px 0 10px">'+esc(b[i].t)+'</h3>'+
-  (nx?'<button class="btn primary" id="rvNext" style="width:100%">Weiter: '+esc(nx.t)+'</button>':'<button class="btn primary" id="rvAgain" style="width:100%">Neue Runde, gleiche Strecke</button>')+
+  (nx?'<button class="btn primary" id="rvNext" style="width:100%">Weiter: '+esc(nx.t)+'</button>':'<button class="btn primary" id="rvAgain" style="width:100%">Neue Runde, gleiche Strecke</button><button class="btn" id="rvPick" style="width:100%;margin-top:8px">Neue Strecke wählen</button>')+
   '<div class="row" style="margin-top:8px"><button class="btn small" id="rvPrev"'+(i>0?'':' disabled')+'>← Zurück</button></div></div>';
  var sub=subPlayers(),shown=RV.s?RV.s.routes:0;
  if(sub.length){h+='<h2>Wege auf dem Bildschirm</h2><div class="card" style="padding:6px 10px">';
@@ -1560,6 +1579,7 @@ function rvPanelPlayer(me){var h='<div class="card" id="stageSlot" style="backgr
 function rvBindPanel(){var q=function(s){return $('#lobbyUI').querySelector(s)};
  if(q('#rvNext'))q('#rvNext').onclick=function(){rvNext(1)};if(q('#rvPrev'))q('#rvPrev').onclick=function(){rvNext(-1)};
  if(q('#rvAgain'))q('#rvAgain').onclick=function(){lbSend({type:'phase',phase:'draw',step:0})};
+ if(q('#rvPick'))q('#rvPick').onclick=pickStart;
  $$('#lobbyUI [data-vis]').forEach(function(c){c.onchange=function(){if(c.checked)delete RV.hidden[c.dataset.vis];else RV.hidden[c.dataset.vis]=1;dirty=true}});
  if(q('#visAll'))q('#visAll').onclick=function(){RV.hidden={};renderLobby();dirty=true};
  if(q('#visNone'))q('#visNone').onclick=function(){subPlayers().forEach(function(p){RV.hidden[p.id]=1});renderLobby();dirty=true}}
