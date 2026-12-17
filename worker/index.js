@@ -28,6 +28,12 @@ function cleanAv(s) {
   if (!m) return null;
   return 'c' + (+m[1] % 12) + 'e' + (+m[2] % 4) + 'm' + (+m[3] % 4) + 'x' + (+m[4] % 4);
 }
+function cleanGame(g) {
+  if (!g || typeof g !== 'object' || g.mode !== 'bet') return { mode: 'route' };
+  let params = {};
+  try { const j = JSON.stringify(g.params || {}); if (j.length <= 2000) params = JSON.parse(j); } catch (e) {}
+  return { mode: 'bet', scen: String(g.scen || '').replace(/[^a-z0-9_]/gi, '').slice(0, 20), params };
+}
 function avColor(av) { const m = /^c(\d+)/.exec(av || ''); return m ? +m[1] % 12 : 0; }
 function validRoute(r) {
   if (!r || typeof r !== 'object') return null;
@@ -159,8 +165,19 @@ export class Lobby extends DurableObject {
         this.broadcast();
         return;
       }
+      if (m.type === 'bet' && st.phase === 'draw' && st.game && st.game.mode === 'bet') {
+        const lim = (st.opts && st.opts.limit) || 0;
+        if (lim && Date.now() - st.drawStart > lim * 1000 + 4000) { ws.send(JSON.stringify({ type: 'error', msg: 'Die Zeit ist abgelaufen' })); return; }
+        p.bet = Math.max(0, Math.min(9, m.opt | 0));
+        p.submitted = true;
+        p.at = Date.now() - (st.drawStart || Date.now());
+        await this.save();
+        this.broadcast();
+        return;
+      }
       if (m.type === 'unsubmit' && st.phase === 'draw') {
         p.submitted = false;
+        p.bet = null;
         await this.save();
         this.broadcast();
         return;
@@ -180,6 +197,9 @@ export class Lobby extends DurableObject {
         if (m.phase === 'draw' && st.phase !== 'draw') {
           st.drawStart = Date.now();
           st.round = (st.round || 0) + 1;
+          st.game = cleanGame(m.game);
+          st.outcome = null;
+          for (const id in st.players) st.players[id].bet = null;
           for (const id in st.players) { st.players[id].submitted = false; st.players[id].len = null; st.players[id].at = null; }
           this.routes = {};
           const keys = await this.ctx.storage.list({ prefix: 'r:' });
@@ -187,6 +207,12 @@ export class Lobby extends DurableObject {
         }
         st.phase = m.phase;
         st.step = Math.max(0, Math.min(999, m.step | 0));
+        await this.save();
+        this.broadcast();
+        return;
+      }
+      if (m.type === 'outcome' && st.phase === 'reveal' && st.outcome == null) {
+        st.outcome = (m.seed >>> 0) || 1;
         await this.save();
         this.broadcast();
         return;
@@ -270,10 +296,11 @@ export class Lobby extends DurableObject {
       return {
         id, name: p.name, av: p.av, color: p.color, n: p.n || 0, submitted: p.submitted, online: online.has(id), total: p.total || 0, hist: p.hist || [],
         len: reveal || mine ? p.len : null, at: reveal ? p.at : null, edges: reveal ? p.edges : null,
-        route: reveal || mine ? this.routes[id] || null : null
+        route: reveal || mine ? this.routes[id] || null : null,
+        bet: reveal || mine ? (p.bet == null ? null : p.bet) : null
       };
     });
-    return JSON.stringify({ type: 'state', code: st.code, phase: st.phase, step: st.step, route: st.route, players, you: (a && a.id) || null, role: (a && a.role) || null, drawStart: st.drawStart, now: Date.now(), round: st.round || 0, scored: st.scored || 0, opts: st.opts || { multi: false, limit: 0 }, jams: st.jams || [] });
+    return JSON.stringify({ type: 'state', code: st.code, phase: st.phase, step: st.step, route: st.route, players, you: (a && a.id) || null, role: (a && a.role) || null, drawStart: st.drawStart, now: Date.now(), round: st.round || 0, scored: st.scored || 0, opts: st.opts || { multi: false, limit: 0 }, jams: st.jams || [], game: st.game || { mode: 'route' }, outcome: reveal ? (st.outcome == null ? null : st.outcome) : null });
   }
 
   sendState(ws) {
